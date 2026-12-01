@@ -56,6 +56,14 @@ impl Studio {
                         self.rescan();
                         self.status = "Checked app locations.".into();
                     }
+                    let launcher = if self.launcher_updater.offered() {
+                        "OxyStudio update available"
+                    } else {
+                        "Launcher updates…"
+                    };
+                    if ui.button(launcher).clicked() {
+                        self.launcher_updater.show_window = true;
+                    }
                 });
             });
         });

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Offer opt-in daily checks and verified downloads for OxyStudio updates.
 - Launch the verified Windows setup executable with directory and shortcut options.
 - Check for app updates and select an earlier Linux release in OxyStudio.
 - Remove superseded managed app directories after successful upgrades.
