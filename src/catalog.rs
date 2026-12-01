@@ -1,0 +1,224 @@
+use serde::{Deserialize, Serialize};
+use std::{
+    env, io,
+    path::{Path, PathBuf},
+    process::{Child, Command},
+};
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppId {
+    Brush,
+    BrushBeta,
+    Character,
+}
+
+pub struct AppSpec {
+    pub id: AppId,
+    pub name: &'static str,
+    pub description: &'static str,
+    pub mark: &'static str,
+    pub accent: [u8; 3],
+    pub releases: &'static str,
+}
+
+pub const APPS: [AppSpec; 3] = [
+    AppSpec {
+        id: AppId::Brush,
+        name: "OxyBrush",
+        description: "Sculpting and painting",
+        mark: "OB",
+        accent: [241, 154, 119],
+        releases: "https://github.com/crisprintsstuff/OxyBrush/releases",
+    },
+    AppSpec {
+        id: AppId::BrushBeta,
+        name: "OxyBrush Beta",
+        description: "Preview sculpting and painting tools",
+        mark: "β",
+        accent: [173, 159, 247],
+        releases: "https://github.com/crisprintsstuff/OxyBrush-Beta/releases",
+    },
+    AppSpec {
+        id: AppId::Character,
+        name: "OxyCharacter",
+        description: "Character creation, posing, and clothing",
+        mark: "OC",
+        accent: [128, 205, 183],
+        releases: "https://github.com/crisprintsstuff/OxyCharacter/releases",
+    },
+];
+
+pub fn usable_path(path: &Path) -> bool {
+    if !path.is_absolute() {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    if is_bundle(path) {
+        return bundle_executable(path).is_some_and(|executable| executable_file(&executable));
+    }
+    executable_file(path)
+}
+
+fn executable_file(path: &Path) -> bool {
+    let Ok(metadata) = path.metadata() else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(windows)]
+    {
+        path.extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        true
+    }
+}
+
+pub fn launch(path: &Path) -> io::Result<Child> {
+    if !usable_path(path) {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "Choose an installed app or executable.",
+        ));
+    }
+    #[cfg(target_os = "macos")]
+    if is_bundle(path) {
+        return Command::new("/usr/bin/open")
+            .args(["-n", "-a"])
+            .arg(path)
+            .spawn();
+    }
+    let mut command = Command::new(path);
+    if let Some(folder) = path.parent() {
+        command.current_dir(folder);
+    }
+    command.spawn()
+}
+
+#[cfg(target_os = "macos")]
+fn is_bundle(path: &Path) -> bool {
+    path.is_dir()
+        && path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+}
+
+#[cfg(target_os = "macos")]
+fn bundle_info(path: &Path) -> Option<plist::Dictionary> {
+    let plist = plist::Value::from_file(path.join("Contents/Info.plist")).ok()?;
+    plist.into_dictionary()
+}
+
+#[cfg(target_os = "macos")]
+fn bundle_executable(path: &Path) -> Option<PathBuf> {
+    let info = bundle_info(path)?;
+    let name = info.get("CFBundleExecutable")?.as_string()?;
+    (Path::new(name).file_name()? == name).then(|| path.join("Contents/MacOS").join(name))
+}
+
+#[cfg(target_os = "macos")]
+fn matches_channel(path: &Path, id: AppId) -> bool {
+    if id == AppId::Character {
+        return true;
+    }
+    bundle_info(path)
+        .and_then(|info| {
+            info.get("CFBundleGetInfoString")?
+                .as_string()
+                .map(str::to_owned)
+        })
+        .is_some_and(|info| {
+            let beta = info.contains("-beta");
+            beta == (id == AppId::BrushBeta)
+        })
+}
+
+#[cfg(target_os = "linux")]
+fn linux_command(id: AppId) -> &'static str {
+    match id {
+        AppId::Brush => "oxybrush-stable",
+        AppId::BrushBeta => "oxybrush-beta",
+        AppId::Character => "oxycharacter",
+    }
+}
+
+pub fn discover(id: AppId) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let (folders, executable): (&[&str], &str) = match id {
+            AppId::Brush => (&["ProgramW6432", "ProgramFiles"], "OxyBrush/oxybrush.exe"),
+            AppId::BrushBeta => (
+                &["ProgramW6432", "ProgramFiles"],
+                "OxyBrush Beta/oxybrush-beta.exe",
+            ),
+            AppId::Character => (
+                &["LOCALAPPDATA", "ProgramW6432", "ProgramFiles"],
+                "OxyCharacter/oxycharacter.exe",
+            ),
+        };
+        folders
+            .iter()
+            .filter_map(env::var_os)
+            .map(|root| PathBuf::from(root).join(executable))
+            .find(|path| usable_path(path))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let applications = [
+            env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications")),
+            Some("/Applications".into()),
+        ];
+        let bundles: &[&str] = match id {
+            AppId::Brush => &["OxyBrush.app"],
+            AppId::BrushBeta => &["OxyBrush Beta.app", "OxyBrush.app"],
+            AppId::Character => &["OxyCharacter.app"],
+        };
+        applications
+            .into_iter()
+            .flatten()
+            .flat_map(|root| bundles.iter().map(move |name| root.join(name)))
+            .find(|path| usable_path(path) && matches_channel(path, id))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        env::var_os("PATH").and_then(|path| {
+            env::split_paths(&path)
+                .map(|folder| folder.join(linux_command(id)))
+                .find(|path| usable_path(path))
+        })
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = id;
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_must_be_absolute_and_point_to_an_app() {
+        assert!(!usable_path(Path::new("oxybrush")));
+        assert!(!usable_path(&env::temp_dir()));
+        assert!(usable_path(&env::current_exe().unwrap()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_names_keep_stable_and_beta_separate() {
+        assert_eq!(linux_command(AppId::Brush), "oxybrush-stable");
+        assert_eq!(linux_command(AppId::BrushBeta), "oxybrush-beta");
+        assert_eq!(linux_command(AppId::Character), "oxycharacter");
+    }
+}

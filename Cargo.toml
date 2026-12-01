@@ -1,0 +1,19 @@
+[package]
+name = "oxystudio"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+description = "A desktop launcher for Oxy apps"
+repository = "https://github.com/crisprintsstuff/OxyStudio"
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = ["clipboard", "default_fonts", "glow", "links", "persistence", "wayland", "x11"] }
+rfd = "0.17.2"
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+plist = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
