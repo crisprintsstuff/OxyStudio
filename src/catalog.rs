@@ -202,7 +202,7 @@ fn windows_registrations(id: AppId) -> impl Iterator<Item = (PathBuf, String)> {
     let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{app_id}_is1");
     [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
         .into_iter()
-        .filter_map(|hive| {
+        .filter_map(move |hive| {
             RegKey::predef(hive)
                 .open_subkey_with_flags(&key, KEY_READ | KEY_WOW64_64KEY)
                 .ok()
