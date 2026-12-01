@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=OxyStudio
+Comment=Launch OxyBrush, OxyBrush Beta, and OxyCharacter
+Exec=oxystudio
+Icon=io.github.crisprintsstuff.OxyStudio
+Terminal=false
+Type=Application
+Categories=Utility;

@@ -1,6 +1,6 @@
 //! Desktop workspace chrome and application views.
 
-use crate::{APPS, AppAction, AppSpec, Location, Studio};
+use crate::{APPS, AppAction, AppSpec, Location, Studio, install};
 use eframe::egui::{self, Color32, RichText, Stroke};
 
 const BACKGROUND: Color32 = Color32::from_rgb(18, 22, 30);
@@ -102,8 +102,9 @@ impl Studio {
                     .iter()
                     .find(|app| app.id == self.selected)
                     .unwrap_or(&APPS[0]);
-                if let Some(action) = app_details(ui, app, &self.locations[&app.id]) {
-                    self.handle_app_action(app, action);
+                let installing = self.install_job.as_ref().map(|job| job.app.id);
+                if let Some(action) = app_details(ui, app, &self.locations[&app.id], installing) {
+                    self.handle_app_action(app, action, ui.ctx());
                 }
             });
     }
@@ -194,7 +195,12 @@ fn app_tab(ui: &mut egui::Ui, app: &AppSpec, location: &Location, active: bool) 
     response
 }
 
-fn app_details(ui: &mut egui::Ui, app: &AppSpec, location: &Location) -> Option<AppAction> {
+fn app_details(
+    ui: &mut egui::Ui,
+    app: &AppSpec,
+    location: &Location,
+    installing: Option<crate::AppId>,
+) -> Option<AppAction> {
     ui.heading(RichText::new(app.name).size(24.0).strong());
     ui.label(RichText::new(app.description).color(MUTED));
     ui.add_space(12.0);
@@ -226,20 +232,50 @@ fn app_details(ui: &mut egui::Ui, app: &AppSpec, location: &Location) -> Option<
 
     ui.add_space(10.0);
     let mut action = None;
+    let own_install = installing == Some(app.id);
+    let install_label = if own_install {
+        "Installing…"
+    } else {
+        "Install latest"
+    };
     ui.horizontal(|ui| {
-        if location.is_ready() && ui.button("Change path").clicked() {
+        let path_label = if matches!(location, Location::Missing) {
+            "Locate…"
+        } else {
+            "Change path"
+        };
+        if (location.is_ready() || install::supported())
+            && ui
+                .add_enabled(!own_install, egui::Button::new(path_label))
+                .clicked()
+        {
             action = Some(AppAction::Edit);
         }
-        ui.hyperlink_to("Downloads", app.releases)
-            .on_hover_text(format!("View {} releases on GitHub", app.name));
+        if location.is_ready()
+            && install::supported()
+            && ui
+                .add_enabled(installing.is_none(), egui::Button::new(install_label))
+                .clicked()
+        {
+            action = Some(AppAction::Install);
+        }
+        ui.hyperlink_to(
+            "Releases",
+            format!(
+                "https://github.com/crisprintsstuff/{}/releases",
+                app.repository
+            ),
+        )
+        .on_hover_text(format!("View {} releases on GitHub", app.name));
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let (label, primary_action) = match location {
                 Location::Ready(_) => ("Open", AppAction::Launch),
-                Location::Unavailable(_) => ("Change path", AppAction::Edit),
-                Location::Missing => ("Locate…", AppAction::Edit),
+                _ if install::supported() => (install_label, AppAction::Install),
+                _ => (path_label, AppAction::Edit),
             };
-            if ui.add(primary_button(label)).clicked() {
+            let enabled = !matches!(primary_action, AppAction::Install) || installing.is_none();
+            if ui.add_enabled(enabled, primary_button(label)).clicked() {
                 action = Some(primary_action);
             }
         });

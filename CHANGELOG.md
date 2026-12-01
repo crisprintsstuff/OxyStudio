@@ -1,0 +1,8 @@
+# Changelog
+
+## 0.0.1
+
+- Launch OxyBrush, OxyBrush Beta, and OxyCharacter from one desktop app.
+- Install the latest app releases from GitHub with SHA-256 verification and separate install locations.
+- Save custom executable paths, rescan for apps, and launch OxyBrush Stable and Beta side by side.
+- Distribute OxyStudio as a Windows installer and portable ZIP, a universal macOS DMG, a Linux tarball, and a Linux Flatpak.

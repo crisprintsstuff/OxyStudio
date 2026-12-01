@@ -1,12 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod catalog;
+mod install;
 mod studio_ui;
 
 use catalog::{APPS, AppId, AppSpec};
 use eframe::egui;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{collections::BTreeMap, path::PathBuf, sync::mpsc};
 
 const SETTINGS_KEY: &str = "app_locations";
 
@@ -31,7 +32,18 @@ struct PathEditor {
 
 enum AppAction {
     Edit,
+    Install,
     Launch,
+}
+
+enum InstallEvent {
+    Progress(install::Progress),
+    Finished(Result<install::Installed, String>),
+}
+
+struct InstallJob {
+    app: AppSpec,
+    events: mpsc::Receiver<InstallEvent>,
 }
 
 struct Studio {
@@ -39,6 +51,7 @@ struct Studio {
     locations: BTreeMap<AppId, Location>,
     selected: AppId,
     editor: Option<PathEditor>,
+    install_job: Option<InstallJob>,
     status: String,
 }
 
@@ -53,6 +66,7 @@ impl Studio {
             locations: BTreeMap::new(),
             selected: AppId::Brush,
             editor: None,
+            install_job: None,
             status: String::new(),
         };
         studio.rescan();
@@ -66,14 +80,16 @@ impl Studio {
                 let location = match self.preferences.paths.get(&app.id) {
                     Some(path) if catalog::usable_path(path) => Location::Ready(path.clone()),
                     Some(path) => Location::Unavailable(path.clone()),
-                    None => catalog::discover(app.id).map_or(Location::Missing, Location::Ready),
+                    None => install::managed(*app)
+                        .or_else(|| catalog::discover(app.id))
+                        .map_or(Location::Missing, Location::Ready),
                 };
                 (app.id, location)
             })
             .collect();
     }
 
-    fn handle_app_action(&mut self, app: &AppSpec, action: AppAction) {
+    fn handle_app_action(&mut self, app: &AppSpec, action: AppAction, ctx: &egui::Context) {
         match action {
             AppAction::Edit => {
                 let path = match &self.locations[&app.id] {
@@ -88,6 +104,7 @@ impl Studio {
                     error: None,
                 });
             }
+            AppAction::Install => self.start_install(*app, ctx),
             AppAction::Launch => {
                 let Location::Ready(path) = &self.locations[&app.id] else {
                     return;
@@ -106,6 +123,64 @@ impl Studio {
         }
     }
 
+    fn start_install(&mut self, app: AppSpec, ctx: &egui::Context) {
+        if self.install_job.is_some() {
+            return;
+        }
+        let (send, events) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = install::install(app, |progress| {
+                let _ = send.send(InstallEvent::Progress(progress));
+                ctx.request_repaint();
+            });
+            let _ = send.send(InstallEvent::Finished(
+                result.map_err(|error| error.to_string()),
+            ));
+            ctx.request_repaint();
+        });
+        self.status = format!("Checking {} releases…", app.name);
+        self.install_job = Some(InstallJob { app, events });
+    }
+
+    fn poll_install(&mut self) {
+        let Some(job) = &self.install_job else {
+            return;
+        };
+        let app = job.app;
+        let result = loop {
+            match job.events.try_recv() {
+                Ok(InstallEvent::Progress(progress)) => {
+                    self.status = match progress {
+                        install::Progress::Checking => format!("Checking {} releases…", app.name),
+                        install::Progress::Downloading(percent) => {
+                            format!("Downloading {}… {percent}%", app.name)
+                        }
+                        install::Progress::Installing => format!("Installing {}…", app.name),
+                    };
+                }
+                Ok(InstallEvent::Finished(result)) => break result,
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    break Err("The install ended unexpectedly.".into());
+                }
+            }
+        };
+        self.install_job = None;
+        self.status = match result {
+            Ok(installed) => {
+                self.preferences.paths.insert(app.id, installed.path);
+                self.rescan();
+                if installed.already_installed {
+                    format!("{} {} is already installed.", app.name, installed.version)
+                } else {
+                    format!("Installed {} {}.", app.name, installed.version)
+                }
+            }
+            Err(error) => format!("Could not install {}. {error}", app.name),
+        };
+    }
+
     fn path_editor(&mut self, ctx: &egui::Context) {
         let Some(editor) = &mut self.editor else {
             return;
@@ -115,7 +190,12 @@ impl Studio {
             ui.set_width(476.0);
             ui.heading(format!("Locate {}", editor.name));
             ui.add_space(8.0);
-            ui.label("App location");
+            let sandboxed = catalog::is_flatpak();
+            ui.label(if sandboxed {
+                "Absolute path on this computer"
+            } else {
+                "App location"
+            });
             ui.horizontal(|ui| {
                 if ui
                     .add(egui::TextEdit::singleline(&mut editor.text).desired_width(350.0))
@@ -124,7 +204,7 @@ impl Studio {
                     editor.path = PathBuf::from(editor.text.trim());
                     editor.error = None;
                 }
-                if ui.button("Browse…").clicked() {
+                if !sandboxed && ui.button("Browse…").clicked() {
                     let mut dialog = rfd::FileDialog::new().set_title(editor.name);
                     if let Some(folder) = editor.path.parent().filter(|folder| folder.is_dir()) {
                         dialog = dialog.set_directory(folder);
@@ -183,12 +263,20 @@ impl eframe::App for Studio {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.poll_install();
         self.show_launcher(ui);
         self.path_editor(ui.ctx());
     }
 }
 
 fn main() -> eframe::Result {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--version")
+    {
+        println!("OxyStudio {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     eframe::run_native(
         "OxyStudio",
         eframe::NativeOptions {
