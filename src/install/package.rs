@@ -23,7 +23,9 @@ pub(super) fn check_runtime(executable: &Path) -> Result<()> {
             .arg(executable)
             .output()?
     };
-    if result.status.success() {
+    let detail = String::from_utf8_lossy(&result.stderr);
+    // The loader can still exit zero after printing a missing version in list mode.
+    if result.status.success() && !detail.contains("not found") {
         return Ok(());
     }
     if result.status.code() == Some(125) {
@@ -32,7 +34,6 @@ pub(super) fn check_runtime(executable: &Path) -> Result<()> {
         )
         .into());
     }
-    let detail = String::from_utf8_lossy(&result.stderr);
     let detail = detail
         .find("GLIBC_")
         .map(|at| &detail[at..])
