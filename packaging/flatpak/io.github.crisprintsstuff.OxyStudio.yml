@@ -1,0 +1,39 @@
+app-id: io.github.crisprintsstuff.OxyStudio
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: oxystudio
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=x11
+  - --device=dri
+  # OxyStudio launches the user's installed applications on the host.
+  - --talk-name=org.freedesktop.Flatpak
+modules:
+  - name: oxystudio
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 oxystudio /app/bin/oxystudio
+      - install -Dm644 io.github.crisprintsstuff.OxyStudio.desktop /app/share/applications/io.github.crisprintsstuff.OxyStudio.desktop
+      - install -Dm644 io.github.crisprintsstuff.OxyStudio.metainfo.xml /app/share/metainfo/io.github.crisprintsstuff.OxyStudio.metainfo.xml
+      - install -Dm644 oxystudio.png /app/share/icons/hicolor/512x512/apps/io.github.crisprintsstuff.OxyStudio.png
+      - install -Dm644 LICENSE-MIT /app/share/licenses/io.github.crisprintsstuff.OxyStudio/LICENSE-MIT
+      - install -Dm644 LICENSE-APACHE /app/share/licenses/io.github.crisprintsstuff.OxyStudio/LICENSE-APACHE
+      - install -Dm644 LICENSE-FONTS /app/share/licenses/io.github.crisprintsstuff.OxyStudio/LICENSE-FONTS
+    sources:
+      - type: file
+        path: oxystudio
+      - type: file
+        path: oxystudio.png
+      - type: file
+        path: io.github.crisprintsstuff.OxyStudio.desktop
+      - type: file
+        path: io.github.crisprintsstuff.OxyStudio.metainfo.xml
+      - type: file
+        path: ../../LICENSE-MIT
+      - type: file
+        path: ../../LICENSE-APACHE
+      - type: file
+        path: ../../LICENSE-FONTS

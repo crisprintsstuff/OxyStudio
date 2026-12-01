@@ -1,0 +1,212 @@
+name: Release packages
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/release.yml'
+      - 'packaging/**'
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check version and release notes
+        id: version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Expected tag v$version, got $GITHUB_REF_NAME"
+            exit 1
+          fi
+          test -s "docs/releases/v$version.md"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    env:
+      STUDIO_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked --profile dist --target x86_64-pc-windows-msvc
+      - run: choco install innosetup --no-progress -y
+      - name: Build Windows packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:STUDIO_VERSION" packaging\windows\oxystudio.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $name = "OxyStudio-$env:STUDIO_VERSION-windows-x86_64-portable"
+          $folder = New-Item -ItemType Directory "dist\$name"
+          Copy-Item target\x86_64-pc-windows-msvc\dist\oxystudio.exe, README.md, LICENSE-MIT, LICENSE-APACHE, LICENSE-FONTS $folder
+          Compress-Archive -Path $folder -DestinationPath "dist\$name.zip"
+      - name: Smoke test the installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dest = Join-Path $env:RUNNER_TEMP "OxyStudio install"
+          $setup = Get-Item "dist\OxyStudio-$env:STUDIO_VERSION-windows-x86_64-setup.exe"
+          $proc = Start-Process $setup.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dest`"" -PassThru -Wait
+          if ($proc.ExitCode -ne 0) { throw "Installer exited with $($proc.ExitCode)" }
+          $out = Join-Path $env:RUNNER_TEMP "oxystudio-version.txt"
+          $proc = Start-Process (Join-Path $dest 'oxystudio.exe') -ArgumentList '--version' -RedirectStandardOutput $out -Wait -PassThru
+          if ($proc.ExitCode -ne 0 -or (Get-Content $out -Raw).Trim() -ne "OxyStudio $env:STUDIO_VERSION") {
+              throw "Installed executable failed its version check"
+          }
+          if (-not (Test-Path "$dest\unins*.exe")) { throw "The uninstaller is missing" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+          if-no-files-found: error
+
+  linux:
+    needs: version
+    runs-on: ubuntu-22.04
+    env:
+      STUDIO_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libwayland-dev libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+      - run: cargo build --locked --profile dist
+      - name: Build and check portable package
+        run: |
+          name="OxyStudio-$STUDIO_VERSION-linux-x86_64"
+          mkdir -p "dist/$name"
+          cp target/dist/oxystudio README.md LICENSE-MIT LICENSE-APACHE LICENSE-FONTS packaging/icons/oxystudio.png "dist/$name/"
+          test "$("dist/$name/oxystudio" --version)" = "OxyStudio $STUDIO_VERSION"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-linux
+          path: dist/*.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-binary
+          path: target/dist/oxystudio
+          if-no-files-found: error
+
+  macos:
+    needs: version
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      STUDIO_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked --profile dist --target aarch64-apple-darwin
+      - run: cargo build --locked --profile dist --target x86_64-apple-darwin
+      - run: packaging/macos/make_app.sh "$STUDIO_VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-macos
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  flatpak:
+    needs: [version, linux]
+    runs-on: ubuntu-24.04
+    env:
+      STUDIO_VERSION: ${{ needs.version.outputs.version }}
+      STUDIO_ID: io.github.crisprintsstuff.OxyStudio
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-binary
+          path: packaging/flatpak
+      - name: Install Flatpak tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder appstream desktop-file-utils imagemagick
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Build bundle
+        run: |
+          desktop-file-validate "packaging/flatpak/$STUDIO_ID.desktop"
+          appstreamcli validate --no-net "packaging/flatpak/$STUDIO_ID.metainfo.xml"
+          convert packaging/icons/oxystudio.png -resize 512x512 packaging/flatpak/oxystudio.png
+          chmod +x packaging/flatpak/oxystudio
+          flatpak-builder --user --install-deps-from=flathub --force-clean --disable-rofiles-fuse \
+            --repo=flatpak-repo flatpak-build "packaging/flatpak/$STUDIO_ID.yml"
+          mkdir -p dist
+          flatpak build-bundle flatpak-repo "dist/OxyStudio-$STUDIO_VERSION-linux-x86_64.flatpak" "$STUDIO_ID" \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Smoke test bundle and host launch
+        run: |
+          flatpak install --user -y --noninteractive dist/*.flatpak
+          dbus-run-session -- bash -eu -c '
+            test "$(flatpak run --user "$STUDIO_ID" --version)" = "OxyStudio $STUDIO_VERSION"
+            test "$(flatpak run --user --command=flatpak-spawn "$STUDIO_ID" --host -- /bin/echo host-ready)" = host-ready
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-flatpak
+          path: dist/*.flatpak
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, windows, linux, macos, flatpak]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      STUDIO_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - name: Publish verified assets
+        shell: bash
+        run: |
+          cd dist
+          stem="OxyStudio-$STUDIO_VERSION"
+          assets=(
+            "$stem-windows-x86_64-setup.exe"
+            "$stem-windows-x86_64-portable.zip"
+            "$stem-linux-x86_64.tar.gz"
+            "$stem-linux-x86_64.flatpak"
+            "$stem-macos-universal.dmg"
+          )
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "OxyStudio $STUDIO_VERSION" \
+            --notes-file "../docs/releases/$GITHUB_REF_NAME.md" "${assets[@]}" SHA256SUMS.txt

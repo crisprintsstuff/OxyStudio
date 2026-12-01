@@ -13,13 +13,14 @@ pub enum AppId {
     Character,
 }
 
+#[derive(Clone, Copy)]
 pub struct AppSpec {
     pub id: AppId,
     pub name: &'static str,
     pub description: &'static str,
     pub mark: &'static str,
     pub accent: [u8; 3],
-    pub releases: &'static str,
+    pub repository: &'static str,
 }
 
 pub const APPS: [AppSpec; 3] = [
@@ -29,7 +30,7 @@ pub const APPS: [AppSpec; 3] = [
         description: "Sculpting and painting",
         mark: "OB",
         accent: [241, 154, 119],
-        releases: "https://github.com/crisprintsstuff/OxyBrush/releases",
+        repository: "OxyBrush",
     },
     AppSpec {
         id: AppId::BrushBeta,
@@ -37,7 +38,7 @@ pub const APPS: [AppSpec; 3] = [
         description: "Preview sculpting and painting tools",
         mark: "β",
         accent: [173, 159, 247],
-        releases: "https://github.com/crisprintsstuff/OxyBrush-Beta/releases",
+        repository: "OxyBrush-Beta",
     },
     AppSpec {
         id: AppId::Character,
@@ -45,13 +46,20 @@ pub const APPS: [AppSpec; 3] = [
         description: "Character creation, posing, and clothing",
         mark: "OC",
         accent: [128, 205, 183],
-        releases: "https://github.com/crisprintsstuff/OxyCharacter/releases",
+        repository: "OxyCharacter",
     },
 ];
 
 pub fn usable_path(path: &Path) -> bool {
     if !path.is_absolute() {
         return false;
+    }
+    #[cfg(target_os = "linux")]
+    if is_flatpak() {
+        return host_shell(r#"test -f "$1" && test -x "$1""#)
+            .arg(path)
+            .status()
+            .is_ok_and(|status| status.success());
     }
     #[cfg(target_os = "macos")]
     if is_bundle(path) {
@@ -90,6 +98,13 @@ pub fn launch(path: &Path) -> io::Result<Child> {
             "Choose an installed app or executable.",
         ));
     }
+    #[cfg(target_os = "linux")]
+    if is_flatpak() {
+        return host_shell(r#"cd "$1" && exec "$2""#)
+            .arg(path.parent().unwrap_or(Path::new("/")))
+            .arg(path)
+            .spawn();
+    }
     #[cfg(target_os = "macos")]
     if is_bundle(path) {
         return Command::new("/usr/bin/open")
@@ -102,6 +117,17 @@ pub fn launch(path: &Path) -> io::Result<Child> {
         command.current_dir(folder);
     }
     command.spawn()
+}
+
+pub fn is_flatpak() -> bool {
+    cfg!(target_os = "linux") && Path::new("/.flatpak-info").is_file()
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn host_shell(script: &str) -> Command {
+    let mut command = Command::new("flatpak-spawn");
+    command.args(["--host", "--", "/bin/sh", "-c", script, "oxystudio"]);
+    command
 }
 
 #[cfg(target_os = "macos")]
@@ -190,6 +216,18 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
     }
     #[cfg(target_os = "linux")]
     {
+        if is_flatpak() {
+            use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+            let result = host_shell(r#"command -v "$1""#)
+                .arg(linux_command(id))
+                .output()
+                .ok()?;
+            if !result.status.success() {
+                return None;
+            }
+            let path = PathBuf::from(OsStr::from_bytes(result.stdout.strip_suffix(b"\n")?));
+            return usable_path(&path).then_some(path);
+        }
         env::var_os("PATH").and_then(|path| {
             env::split_paths(&path)
                 .map(|folder| folder.join(linux_command(id)))
