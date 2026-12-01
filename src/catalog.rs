@@ -177,9 +177,101 @@ fn linux_command(id: AppId) -> &'static str {
     }
 }
 
+#[cfg(windows)]
+pub(crate) fn windows_executable(id: AppId) -> &'static str {
+    match id {
+        AppId::Brush => "oxybrush.exe",
+        AppId::BrushBeta => "oxybrush-beta.exe",
+        AppId::Character => "oxycharacter.exe",
+    }
+}
+
+#[cfg(windows)]
+fn windows_registrations(id: AppId) -> impl Iterator<Item = (PathBuf, String)> {
+    use winreg::{
+        RegKey,
+        enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY},
+    };
+
+    // These are the fixed AppIds of the three official Inno Setup packages.
+    let app_id = match id {
+        AppId::Brush => "{66DE57B5-04C1-4FDB-93CD-ED8EAEA50F14}",
+        AppId::BrushBeta => "{D90749BA-5889-4C51-BAB3-B61DBBDDEA90}",
+        AppId::Character => "{B3AF2E3F-0BC7-438B-994C-8F84C7FAE68E}",
+    };
+    let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{app_id}_is1");
+    [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
+        .into_iter()
+        .filter_map(|hive| {
+            RegKey::predef(hive)
+                .open_subkey_with_flags(&key, KEY_READ | KEY_WOW64_64KEY)
+                .ok()
+        })
+        .filter_map(move |key| {
+            let folder: std::ffi::OsString = key.get_value("InstallLocation").ok()?;
+            let executable = PathBuf::from(folder).join(windows_executable(id));
+            let display: String = key.get_value("DisplayVersion").unwrap_or_default();
+            usable_path(&executable).then_some((executable, display))
+        })
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_installation(
+    id: AppId,
+    version: Option<&semver::Version>,
+) -> Option<PathBuf> {
+    windows_registrations(id)
+        .find(|(_, display)| {
+            version.is_none_or(|version| matches_installed_version(id, display, version))
+        })
+        .map(|(path, _)| path)
+}
+
+pub(crate) fn native_version(id: AppId, path: &Path) -> Option<semver::Version> {
+    #[cfg(windows)]
+    {
+        let (_, version) = windows_registrations(id).find(|(executable, _)| executable == path)?;
+        let version = registered_version(id, &version);
+        semver::Version::parse(version).ok()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = id;
+        let info = bundle_info(path)?;
+        ["CFBundleGetInfoString", "CFBundleShortVersionString"]
+            .into_iter()
+            .filter_map(|key| info.get(key)?.as_string())
+            .find_map(|version| semver::Version::parse(version).ok())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = (id, path);
+        None
+    }
+}
+
+#[cfg(any(windows, test))]
+fn registered_version(id: AppId, display: &str) -> &str {
+    // The first OxyCharacter installer registered 0.0.1 without its alpha suffix.
+    if id == AppId::Character && display == "0.0.1" {
+        "0.0.1-alpha"
+    } else {
+        display
+    }
+}
+
+#[cfg(any(windows, test))]
+fn matches_installed_version(id: AppId, display: &str, version: &semver::Version) -> bool {
+    semver::Version::parse(registered_version(id, display))
+        .is_ok_and(|installed| installed == *version)
+}
+
 pub fn discover(id: AppId) -> Option<PathBuf> {
     #[cfg(windows)]
     {
+        if let Some(path) = windows_installation(id, None) {
+            return Some(path);
+        }
         let (folders, executable): (&[&str], &str) = match id {
             AppId::Brush => (&["ProgramW6432", "ProgramFiles"], "OxyBrush/oxybrush.exe"),
             AppId::BrushBeta => (
@@ -243,6 +335,25 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn matches_the_version_in_native_installer_registration() {
+        let alpha = semver::Version::parse("0.0.1-alpha").unwrap();
+        assert!(matches_installed_version(AppId::Character, "0.0.1", &alpha));
+        assert!(!matches_installed_version(AppId::Brush, "0.0.1", &alpha));
+        let beta = semver::Version::parse("5.0.0-beta.6").unwrap();
+        assert!(matches_installed_version(
+            AppId::BrushBeta,
+            "5.0.0-beta.6",
+            &beta
+        ));
+        assert!(!matches_installed_version(
+            AppId::BrushBeta,
+            "5.0.0-beta.5",
+            &beta
+        ));
+    }
+
     use super::*;
 
     #[test]

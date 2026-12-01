@@ -2,6 +2,7 @@
 
 mod catalog;
 mod install;
+mod releases;
 mod studio_ui;
 
 use catalog::{APPS, AppId, AppSpec};
@@ -34,11 +35,12 @@ enum AppAction {
     Edit,
     Install,
     Launch,
+    Versions,
 }
 
 enum InstallEvent {
     Progress(install::Progress),
-    Finished(Result<install::Installed, String>),
+    Finished(Result<Option<install::Installed>, String>),
 }
 
 struct InstallJob {
@@ -52,6 +54,7 @@ struct Studio {
     selected: AppId,
     editor: Option<PathEditor>,
     install_job: Option<InstallJob>,
+    releases: Option<releases::Picker>,
     status: String,
 }
 
@@ -67,6 +70,7 @@ impl Studio {
             selected: AppId::Brush,
             editor: None,
             install_job: None,
+            releases: None,
             status: String::new(),
         };
         studio.rescan();
@@ -104,7 +108,17 @@ impl Studio {
                     error: None,
                 });
             }
-            AppAction::Install => self.start_install(*app, ctx),
+            AppAction::Install => self.start_install(*app, None, ctx),
+            AppAction::Versions => {
+                let installed = match &self.locations[&app.id] {
+                    Location::Ready(path) => install::installed_version(*app, path).map_or(
+                        releases::Installation::UnknownVersion,
+                        releases::Installation::Version,
+                    ),
+                    _ => releases::Installation::Missing,
+                };
+                self.releases = Some(releases::Picker::new(*app, installed, ctx));
+            }
             AppAction::Launch => {
                 let Location::Ready(path) = &self.locations[&app.id] else {
                     return;
@@ -123,14 +137,19 @@ impl Studio {
         }
     }
 
-    fn start_install(&mut self, app: AppSpec, ctx: &egui::Context) {
+    fn start_install(
+        &mut self,
+        app: AppSpec,
+        version: Option<semver::Version>,
+        ctx: &egui::Context,
+    ) {
         if self.install_job.is_some() {
             return;
         }
         let (send, events) = mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let result = install::install(app, |progress| {
+            let result = install::install(app, version.as_ref(), |progress| {
                 let _ = send.send(InstallEvent::Progress(progress));
                 ctx.request_repaint();
             });
@@ -156,7 +175,12 @@ impl Studio {
                         install::Progress::Downloading(percent) => {
                             format!("Downloading {}… {percent}%", app.name)
                         }
+                        #[cfg(not(windows))]
                         install::Progress::Installing => format!("Installing {}…", app.name),
+                        #[cfg(windows)]
+                        install::Progress::Setup => {
+                            format!("Finish {} setup in the installer window.", app.name)
+                        }
                     };
                 }
                 Ok(InstallEvent::Finished(result)) => break result,
@@ -168,15 +192,20 @@ impl Studio {
         };
         self.install_job = None;
         self.status = match result {
-            Ok(installed) => {
+            Ok(Some(installed)) => {
                 self.preferences.paths.insert(app.id, installed.path);
                 self.rescan();
-                if installed.already_installed {
+                let mut message = if installed.already_installed {
                     format!("{} {} is already installed.", app.name, installed.version)
                 } else {
                     format!("Installed {} {}.", app.name, installed.version)
+                };
+                if installed.cleanup_failed {
+                    message.push_str(" Some older managed files could not be removed.");
                 }
+                message
             }
+            Ok(None) => format!("{} setup was canceled.", app.name),
             Err(error) => format!("Could not install {}. {error}", app.name),
         };
     }
@@ -266,6 +295,17 @@ impl eframe::App for Studio {
         self.poll_install();
         self.show_launcher(ui);
         self.path_editor(ui.ctx());
+        if let Some(releases) = &mut self.releases {
+            match releases.show(ui.ctx()) {
+                releases::Action::Wait => {}
+                releases::Action::Close => self.releases = None,
+                releases::Action::Install(version) => {
+                    let app = releases.app;
+                    self.releases = None;
+                    self.start_install(app, Some(version), ui.ctx());
+                }
+            }
+        }
     }
 }
 
