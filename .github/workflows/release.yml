@@ -221,6 +221,10 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ github.event.release.tag_name }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: release-assets
@@ -247,4 +251,11 @@ jobs:
           done
           if (( ${#missing[@]} > 0 )); then
             gh release upload "$RELEASE_TAG" "${missing[@]}"
+          fi
+      - name: Use the tagged release notes when the description is empty
+        shell: bash
+        run: |
+          body=$(gh release view "$RELEASE_TAG" --json body --jq .body)
+          if [[ -z "${body//[[:space:]]/}" ]]; then
+            gh release edit "$RELEASE_TAG" --notes-file "docs/releases/$RELEASE_TAG.md"
           fi

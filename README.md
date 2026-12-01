@@ -45,6 +45,6 @@ On Debian or Ubuntu, install a C toolchain, `pkg-config`, `libgl1-mesa-dev`, `li
 
 ## Release
 
-Prepare the version, notes, and package metadata in a release PR. The release workflow checks the packages and uploads a `release-assets` artifact for review. After merging the PR, the maintainer creates the matching `v<version>` tag from `main` and publishes the GitHub release with the prepared notes. That publication triggers a build that attaches the five packages and `SHA256SUMS.txt`. See [AGENTS.md](AGENTS.md) for the release checklist.
+Prepare the version, notes, and package metadata in a release PR. The release workflow checks the packages and uploads a `release-assets` artifact for review. After merging the PR, the maintainer creates the matching `v<version>` tag from `main` and publishes the GitHub release. That publication triggers a build that attaches the five packages and `SHA256SUMS.txt`. An empty release description is filled with the notes from the tagged commit. See [AGENTS.md](AGENTS.md) for the release checklist.
 
 Licensed under either the MIT or Apache 2.0 license. See `LICENSE-FONTS` for the bundled fonts.
