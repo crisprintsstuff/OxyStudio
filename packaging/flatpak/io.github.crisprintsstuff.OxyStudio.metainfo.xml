@@ -14,6 +14,9 @@
   <url type="bugtracker">https://github.com/crisprintsstuff/OxyStudio/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.0.2" date="2026-12-01">
+      <description><p>Per-app update checks, Linux release selection, and native Windows setup.</p></description>
+    </release>
     <release version="0.0.1" date="2026-11-30">
       <description><p>First release of the Oxy desktop launcher.</p></description>
     </release>

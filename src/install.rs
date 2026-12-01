@@ -205,11 +205,8 @@ fn client() -> ureq::Agent {
         .into()
 }
 
-fn fetch_releases(client: &ureq::Agent, app: AppSpec) -> Result<Vec<Release>> {
-    let url = format!(
-        "https://api.github.com/repos/{OWNER}/{}/releases?per_page=30",
-        app.repository
-    );
+fn fetch_releases(client: &ureq::Agent, repo: &str) -> Result<Vec<Release>> {
+    let url = format!("https://api.github.com/repos/{OWNER}/{repo}/releases?per_page=30");
     let mut response = client
         .get(&url)
         .header("Accept", "application/vnd.github+json")
@@ -223,7 +220,7 @@ pub fn versions(app: AppSpec) -> Result<Vec<Version>> {
     let platform =
         Platform::current().ok_or_else(|| io::Error::other("No package for this platform."))?;
     Ok(release_choices(
-        &fetch_releases(&client(), app)?,
+        &fetch_releases(&client(), app.repository)?,
         platform,
         app.id,
     ))
@@ -240,7 +237,7 @@ pub fn install(
         app_dir(app).ok_or_else(|| io::Error::other("Could not find the user data folder."))?;
     progress(Progress::Checking);
     let client = client();
-    let releases = fetch_releases(&client, app)?;
+    let releases = fetch_releases(&client, app.repository)?;
     let (release, version) = select_release(&releases, app.id, selected)
         .ok_or_else(|| io::Error::other("That release is no longer available."))?;
     fs::create_dir_all(&root)?;
@@ -287,15 +284,14 @@ pub fn install(
 
     let work = tempfile::TempDir::new_in(&root)?;
     let archive = work.path().join(&name);
-    let url = format!(
-        "https://github.com/{OWNER}/{}/releases/download/{}/{name}",
-        app.repository, release.tag_name
-    );
-    let mut response = client.get(&url).call()?;
-    let mut input = response.body_mut().as_reader().take(asset.size + 1);
-    let mut output = File::create_new(&archive)?;
-    verify_download(&mut input, &mut output, asset.size, expected, &mut progress)?;
-    drop(output);
+    download(
+        &client,
+        app.repository,
+        &release.tag_name,
+        (&name, asset.size, expected),
+        &mut File::create_new(&archive)?,
+        &mut progress,
+    )?;
 
     #[cfg(windows)]
     let path = {
@@ -381,6 +377,89 @@ fn validate_entry(app: AppId, folder: &Path, entry: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn download(
+    client: &ureq::Agent,
+    repo: &str,
+    tag: &str,
+    (asset, size, digest): (&str, u64, &str),
+    output: &mut File,
+    progress: &mut impl FnMut(Progress),
+) -> Result<()> {
+    let url = format!("https://github.com/{OWNER}/{repo}/releases/download/{tag}/{asset}");
+    let mut response = client.get(&url).call()?;
+    let mut input = response.body_mut().as_reader().take(size + 1);
+    verify_download(&mut input, output, size, digest, progress)
+}
+
+pub struct LauncherUpdate {
+    pub version: Version,
+    tag: String,
+    name: String,
+    digest: String,
+    size: u64,
+}
+
+const STUDIO: &str = "OxyStudio";
+
+pub fn launcher_update() -> Result<Option<LauncherUpdate>> {
+    let platform =
+        Platform::current().ok_or_else(|| io::Error::other("No package for this platform."))?;
+    let releases = fetch_releases(&client(), STUDIO)?;
+    Ok(select_launcher_update(
+        &releases,
+        platform,
+        &Version::parse(env!("CARGO_PKG_VERSION"))?,
+    ))
+}
+
+fn select_launcher_update(
+    releases: &[Release],
+    platform: Platform,
+    current: &Version,
+) -> Option<LauncherUpdate> {
+    let suffix = match platform {
+        Platform::Windows => "windows-x86_64-setup.exe",
+        Platform::Mac => "macos-universal.dmg",
+        Platform::Linux => "linux-x86_64.tar.gz",
+    };
+    channel_releases(releases, AppId::Brush)
+        .filter(|(_, version)| version.cmp_precedence(current).is_gt())
+        .filter_map(|(release, version)| {
+            let name = format!("{STUDIO}-{version}-{suffix}");
+            let asset = release.assets.iter().find(|asset| asset.name == name)?;
+            let digest = usable_asset(asset)?.to_owned();
+            Some(LauncherUpdate {
+                version,
+                tag: release.tag_name.clone(),
+                name,
+                digest,
+                size: asset.size,
+            })
+        })
+        .max_by(|a, b| a.version.cmp_precedence(&b.version))
+}
+
+impl LauncherUpdate {
+    pub fn download(self, mut progress: impl FnMut(Progress)) -> Result<PathBuf> {
+        let root = dirs::data_local_dir()
+            .ok_or_else(|| io::Error::other("Could not find the user data folder."))?;
+        let dir = root.join(STUDIO).join("Updates");
+        fs::create_dir_all(&dir)?;
+        let path = dir.join(&self.name);
+        let mut file = tempfile::NamedTempFile::new_in(dir)?;
+        download(
+            &client(),
+            STUDIO,
+            &self.tag,
+            (&self.name, self.size, &self.digest),
+            file.as_file_mut(),
+            &mut progress,
+        )?;
+        file.persist(&path)?;
+        Ok(path)
+    }
 }
 
 fn verify_download(
@@ -525,6 +604,26 @@ mod tests {
         for kept in ["4.0.0", "4.2.0", "4.3.0", "other"] {
             assert!(root.join(kept).exists());
         }
+    }
+
+    #[test]
+    fn launcher_update_requires_a_newer_stable_verified_package() {
+        let release = Release {
+            tag_name: "v0.0.2".into(),
+            draft: false,
+            prerelease: false,
+            assets: vec![Asset {
+                name: "OxyStudio-0.0.2-windows-x86_64-setup.exe".into(),
+                size: 512,
+                digest: Some(format!("sha256:{}", "b".repeat(64))),
+            }],
+        };
+        let releases = [release];
+        let current = Version::parse("0.0.1").unwrap();
+        let offer = select_launcher_update(&releases, Platform::Windows, &current).unwrap();
+        assert_eq!(offer.version, Version::parse("0.0.2").unwrap());
+        assert!(select_launcher_update(&releases, Platform::Windows, &offer.version).is_none());
+        assert!(select_launcher_update(&releases, Platform::Mac, &current).is_none());
     }
 
     #[test]
