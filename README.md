@@ -2,6 +2,9 @@
 
 OxyStudio is a desktop launcher for OxyBrush, OxyBrush Beta, and OxyCharacter. Each app has its own saved location, so you can launch stable and beta side by side.
 
+
+![OxyStudio with OxyBrush selected and ready to open](docs/images/launcher.png)
+
 ## Install OxyStudio
 
 Get the [latest OxyStudio release](https://github.com/crisprintsstuff/OxyStudio/releases/latest).
@@ -10,7 +13,7 @@ Get the [latest OxyStudio release](https://github.com/crisprintsstuff/OxyStudio/
 | --- | --- |
 | Windows 10/11 x64 | Run the setup executable or extract the portable ZIP. |
 | macOS 11 or later | Open the universal DMG and drag OxyStudio into Applications. The app is ad-hoc signed. |
-| Linux x86_64 | Extract the portable tarball or install the Flatpak with `flatpak install --user ./OxyStudio-0.0.1-linux-x86_64.flatpak`. |
+| Linux x86_64 | Extract the portable tarball or install the Flatpak with `flatpak install --user ./OxyStudio-0.0.2-linux-x86_64.flatpak`. |
 
 The release includes `SHA256SUMS.txt` for all five downloads.
 
@@ -23,6 +26,10 @@ Select OxyBrush, OxyBrush Beta, or OxyCharacter and click **Install latest**. Ox
 - **Linux** installs the portable tarball. Use **Versions…** to choose an older release from the list of verified Linux packages.
 
 After installing, click **Check for updates** to compare the installed version with the latest available package. The app stays installed until you choose to update. On Linux the update dialog also lists earlier versions. A manually located copy may have an unknown version.
+
+![OxyStudio showing earlier Linux versions](docs/images/linux-versions.png)
+
+![OxyStudio offering an update from OxyBrush 4.2.3 to 4.2.4](docs/images/app-update.png)
 
 Managed apps live under `OxyStudio/Apps` in your local user data directory. After a successful upgrade OxyStudio removes older managed versions for that app. It preserves newer copies when you choose an earlier Linux release. Windows setup manages its own install directory. OxyCharacter uses its normal user data directory across managed updates.
 

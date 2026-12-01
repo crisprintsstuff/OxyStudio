@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.0.2
 
 - Offer opt-in daily checks and verified downloads for OxyStudio updates.
 - Launch the verified Windows setup executable with directory and shortcut options.
