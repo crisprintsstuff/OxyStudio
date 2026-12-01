@@ -2,6 +2,7 @@
 
 mod catalog;
 mod install;
+mod launcher_updates;
 mod releases;
 mod studio_ui;
 
@@ -15,6 +16,8 @@ const SETTINGS_KEY: &str = "app_locations";
 #[derive(Default, Deserialize, Serialize)]
 struct Preferences {
     paths: BTreeMap<AppId, PathBuf>,
+    #[serde(default)]
+    launcher_updates: launcher_updates::Settings,
 }
 
 enum Location {
@@ -55,6 +58,7 @@ struct Studio {
     editor: Option<PathEditor>,
     install_job: Option<InstallJob>,
     releases: Option<releases::Picker>,
+    launcher_updater: launcher_updates::Updater,
     status: String,
 }
 
@@ -71,6 +75,7 @@ impl Studio {
             editor: None,
             install_job: None,
             releases: None,
+            launcher_updater: launcher_updates::Updater::default(),
             status: String::new(),
         };
         studio.rescan();
@@ -293,8 +298,12 @@ impl eframe::App for Studio {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_install();
+        self.launcher_updater
+            .tick(&mut self.preferences.launcher_updates, ui.ctx());
         self.show_launcher(ui);
         self.path_editor(ui.ctx());
+        self.launcher_updater
+            .show(&mut self.preferences.launcher_updates, ui.ctx());
         if let Some(releases) = &mut self.releases {
             match releases.show(ui.ctx()) {
                 releases::Action::Wait => {}

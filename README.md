@@ -26,6 +26,10 @@ After installing, click **Check for updates** to compare the installed version w
 
 Managed apps live under `OxyStudio/Apps` in your local user data directory. After a successful upgrade OxyStudio removes older managed versions for that app. It preserves newer copies when you choose an earlier Linux release. Windows setup manages its own install directory. OxyCharacter uses its normal user data directory across managed updates.
 
+## Update OxyStudio
+
+Open **Launcher updates…** to check for a new OxyStudio release. Automatic checks are off by default. Choose daily notifications or download updates automatically. OxyStudio verifies the download and waits for you to open it. Windows uses setup, macOS uses the disk image, and Linux opens the folder with the verified tarball. Update a Flatpak copy through Flatpak.
+
 ## Use an existing installation
 
 Select an app in the Applications dock. Click **Open** when it is ready, or click **Locate…** and choose its executable. On macOS you can enter the full path to an installed `.app` bundle in the location field. **Releases** opens the app's GitHub releases. After installing an app, click **Rescan apps**. To clear a saved location, open **Change path** and click **Use automatic location**. A saved path that has moved or disappeared needs to be fixed or cleared before you can launch that app.
