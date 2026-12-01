@@ -45,6 +45,6 @@ On Debian or Ubuntu, install a C toolchain, `pkg-config`, `libgl1-mesa-dev`, `li
 
 ## Release
 
-Update the Cargo version, lockfile, changelog, and `docs/releases/v<version>.md` on a branch. The release workflow packages changes on pull requests and can be run manually after it is on the default branch. Push the matching `v<version>` tag from `main` once checks pass. The tag workflow checks the version and publishes the verified packages with checksums after all builds finish.
+Prepare the version, notes, and package metadata in a release PR. The release workflow checks the packages and uploads a `release-assets` artifact for review. After merging the PR, the maintainer creates the matching `v<version>` tag from `main` and publishes the GitHub release with the prepared notes. That publication triggers a build that attaches the five packages and `SHA256SUMS.txt`. See [AGENTS.md](AGENTS.md) for the release checklist.
 
 Licensed under either the MIT or Apache 2.0 license. See `LICENSE-FONTS` for the bundled fonts.

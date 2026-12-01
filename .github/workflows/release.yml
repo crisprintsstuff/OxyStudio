@@ -9,8 +9,8 @@ on:
       - 'src/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
-  push:
-    tags: ['v*']
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -178,23 +178,18 @@ jobs:
           path: dist/*.flatpak
           if-no-files-found: error
 
-  publish:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+  stage:
     needs: [version, windows, linux, macos, flatpak]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     env:
-      GH_TOKEN: ${{ github.token }}
       STUDIO_VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           pattern: package-*
           path: dist
           merge-multiple: true
-      - name: Publish verified assets
+      - name: Generate and check checksums
         shell: bash
         run: |
           cd dist
@@ -208,5 +203,30 @@ jobs:
           )
           sha256sum "${assets[@]}" > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "OxyStudio $STUDIO_VERSION" \
-            --notes-file "../docs/releases/$GITHUB_REF_NAME.md" "${assets[@]}" SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: dist/*
+          if-no-files-found: error
+
+  attach:
+    if: github.event_name == 'release'
+    needs: stage
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: dist
+      - name: Attach verified packages to the published release
+        shell: bash
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          gh release upload "$RELEASE_TAG" ./*
