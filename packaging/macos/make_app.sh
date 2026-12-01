@@ -14,7 +14,7 @@ mkdir -p "$out" "$app/Contents/MacOS" "$app/Contents/Resources" "$iconset"
 lipo -create -output "$bin" \
   "$root/target/aarch64-apple-darwin/dist/oxystudio" \
   "$root/target/x86_64-apple-darwin/dist/oxystudio"
-lipo -verify_arch arm64 x86_64 "$bin"
+lipo "$bin" -verify_arch arm64 x86_64
 
 icon="$root/packaging/icons/oxystudio.png"
 for size in 16 32 128 256 512; do
