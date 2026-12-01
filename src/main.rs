@@ -1,18 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod catalog;
+mod studio_ui;
 
 use catalog::{APPS, AppId, AppSpec};
-use eframe::egui::{self, Color32, RichText, Vec2};
+use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 
 const SETTINGS_KEY: &str = "app_locations";
-const BACKGROUND: Color32 = Color32::from_rgb(20, 23, 30);
-const SURFACE: Color32 = Color32::from_rgb(29, 34, 44);
-const BORDER: Color32 = Color32::from_rgb(49, 56, 69);
-const TEXT: Color32 = Color32::from_rgb(235, 239, 246);
-const MUTED: Color32 = Color32::from_rgb(161, 174, 193);
 
 #[derive(Default, Deserialize, Serialize)]
 struct Preferences {
@@ -33,7 +29,7 @@ struct PathEditor {
     error: Option<&'static str>,
 }
 
-enum CardAction {
+enum AppAction {
     Edit,
     Launch,
 }
@@ -41,26 +37,21 @@ enum CardAction {
 struct Studio {
     preferences: Preferences,
     locations: BTreeMap<AppId, Location>,
+    selected: AppId,
     editor: Option<PathEditor>,
     status: String,
 }
 
 impl Studio {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let mut visuals = egui::Visuals::dark();
-        visuals.panel_fill = BACKGROUND;
-        visuals.window_fill = SURFACE;
-        visuals.override_text_color = Some(TEXT);
-        visuals.widgets.inactive.bg_fill = Color32::from_rgb(42, 48, 60);
-        visuals.widgets.inactive.weak_bg_fill = visuals.widgets.inactive.bg_fill;
-        visuals.hyperlink_color = Color32::from_rgb(158, 195, 253);
-        cc.egui_ctx.set_visuals(visuals);
+        cc.egui_ctx.set_visuals(studio_ui::visuals());
         let mut studio = Self {
             preferences: cc
                 .storage
                 .and_then(|storage| eframe::get_value(storage, SETTINGS_KEY))
                 .unwrap_or_default(),
             locations: BTreeMap::new(),
+            selected: AppId::Brush,
             editor: None,
             status: String::new(),
         };
@@ -82,9 +73,9 @@ impl Studio {
             .collect();
     }
 
-    fn handle_card_action(&mut self, app: &AppSpec, action: CardAction) {
+    fn handle_app_action(&mut self, app: &AppSpec, action: AppAction) {
         match action {
-            CardAction::Edit => {
+            AppAction::Edit => {
                 let path = match &self.locations[&app.id] {
                     Location::Ready(path) | Location::Unavailable(path) => path.clone(),
                     Location::Missing => PathBuf::new(),
@@ -97,7 +88,7 @@ impl Studio {
                     error: None,
                 });
             }
-            CardAction::Launch => {
+            AppAction::Launch => {
                 let Location::Ready(path) = &self.locations[&app.id] else {
                     return;
                 };
@@ -148,7 +139,7 @@ impl Studio {
                 }
             });
             if let Some(error) = editor.error {
-                ui.colored_label(Color32::LIGHT_RED, error);
+                ui.colored_label(studio_ui::WARNING, error);
             }
             ui.add_space(12.0);
             ui.horizontal(|ui| {
@@ -164,7 +155,7 @@ impl Studio {
                     close = true;
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Save").clicked() {
+                    if ui.add(studio_ui::primary_button("Save")).clicked() {
                         if catalog::usable_path(&editor.path) {
                             self.preferences
                                 .paths
@@ -192,106 +183,9 @@ impl eframe::App for Studio {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(24))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("OxyStudio").size(28.0).strong());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Rescan apps").clicked() {
-                            self.rescan();
-                            self.status = "Checked app locations.".into();
-                        }
-                    });
-                });
-                ui.add_space(4.0);
-                ui.label(RichText::new("Applications").color(MUTED).size(14.0));
-                ui.add_space(12.0);
-
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for app in &APPS {
-                        if let Some(action) = app_card(ui, app, &self.locations[&app.id]) {
-                            self.handle_card_action(app, action);
-                        }
-                        ui.add_space(10.0);
-                    }
-                    if !self.status.is_empty() {
-                        ui.label(RichText::new(&self.status).color(MUTED));
-                    }
-                });
-            });
+        self.show_launcher(ui);
         self.path_editor(ui.ctx());
     }
-}
-
-fn app_card(ui: &mut egui::Ui, app: &AppSpec, location: &Location) -> Option<CardAction> {
-    let [r, g, b] = app.accent;
-    let accent = Color32::from_rgb(r, g, b);
-    let mut action = None;
-    egui::Frame::new()
-        .fill(SURFACE)
-        .stroke(egui::Stroke::new(1.0, BORDER))
-        .corner_radius(10)
-        .inner_margin(14)
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 13.0;
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(46.0), egui::Sense::hover());
-                ui.painter()
-                    .rect_filled(rect, 8, accent.gamma_multiply(0.18));
-                ui.painter().text(
-                    rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    app.mark,
-                    egui::FontId::proportional(20.0),
-                    accent,
-                );
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(app.name).strong().size(16.0));
-                    ui.label(RichText::new(app.description).color(MUTED));
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if matches!(location, Location::Ready(_))
-                        && ui
-                            .add(
-                                egui::Button::new(RichText::new("Open").color(BACKGROUND).strong())
-                                    .fill(accent)
-                                    .min_size(Vec2::new(65.0, 25.0)),
-                            )
-                            .clicked()
-                    {
-                        action = Some(CardAction::Launch);
-                    }
-                    let label = match location {
-                        Location::Ready(_) => "Change path",
-                        _ => "Locate…",
-                    };
-                    if ui.button(label).clicked() {
-                        action = Some(CardAction::Edit);
-                    }
-                });
-            });
-            ui.add_space(7.0);
-            ui.horizontal(|ui| {
-                let (label, color, path) = match location {
-                    Location::Ready(path) => ("Ready", Color32::LIGHT_GREEN, Some(path)),
-                    Location::Unavailable(path) => {
-                        ("Location unavailable", Color32::LIGHT_RED, Some(path))
-                    }
-                    Location::Missing => ("App location needed", MUTED, None),
-                };
-                let status = ui.colored_label(color, label);
-                if let Some(path) = path {
-                    status.on_hover_text(path.display().to_string());
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.hyperlink_to("Downloads", app.releases)
-                        .on_hover_text(format!("View {} releases on GitHub", app.name));
-                });
-            });
-        });
-    action
 }
 
 fn main() -> eframe::Result {
@@ -299,8 +193,8 @@ fn main() -> eframe::Result {
         "OxyStudio",
         eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
-                .with_inner_size([760.0, 503.0])
-                .with_min_inner_size([620.0, 458.0])
+                .with_inner_size([760.0, 366.0])
+                .with_min_inner_size([620.0, 340.0])
                 .with_app_id("io.github.crisprintsstuff.OxyStudio"),
             ..Default::default()
         },
