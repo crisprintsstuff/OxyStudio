@@ -50,7 +50,7 @@ pub(super) fn check_runtime(executable: &Path) -> Result<()> {
     Err(io::Error::other(message).into())
 }
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(target_os = "linux")]
 use std::{
     fs::{self, File},
     io::Read,
@@ -82,36 +82,15 @@ pub(super) fn unpack(archive: &Path, folder: &Path, _entry: &str) -> Result<()> 
     Ok(())
 }
 
-#[cfg(windows)]
-pub(super) fn unpack(archive: &Path, folder: &Path, _entry: &str) -> Result<()> {
-    let root = archive_root(archive, ".zip")?;
-    let mut zip = zip::ZipArchive::new(File::open(archive)?)?;
-    let mut budget = MAX_UNPACKED;
-    for index in 0..zip.len() {
-        let mut entry = zip.by_index(index)?;
-        let name = entry.enclosed_name().ok_or_else(invalid_path)?;
-        let output = folder.join(archive_path(&name, root)?);
-        if entry.is_dir() {
-            fs::create_dir_all(output)?;
-        } else if entry.is_file() {
-            let size = entry.size();
-            write_file(&output, &mut entry, size, &mut budget)?;
-        } else {
-            return Err(io::Error::other("Unexpected entry in the release archive.").into());
-        }
-    }
-    Ok(())
-}
-
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(target_os = "linux")]
 const MAX_UNPACKED: u64 = 2 * 1024 * 1024 * 1024;
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(target_os = "linux")]
 fn invalid_path() -> io::Error {
     io::Error::other("Unexpected path in the release archive.")
 }
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(target_os = "linux")]
 fn archive_root<'a>(archive: &'a Path, suffix: &str) -> Result<&'a str> {
     Ok(archive
         .file_name()
@@ -120,38 +99,18 @@ fn archive_root<'a>(archive: &'a Path, suffix: &str) -> Result<&'a str> {
         .ok_or_else(invalid_path)?)
 }
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(target_os = "linux")]
 fn archive_path(path: &Path, root: &str) -> Result<std::path::PathBuf> {
     let path = path.strip_prefix(root)?;
     for component in path.components() {
-        let Component::Normal(name) = component else {
+        if !matches!(component, Component::Normal(_)) {
             return Err(invalid_path().into());
-        };
-        #[cfg(windows)]
-        {
-            let name = name.to_str().ok_or_else(invalid_path)?;
-            let prefix = name
-                .split('.')
-                .next()
-                .unwrap_or_default()
-                .to_ascii_uppercase();
-            if name.contains(':')
-                || name.ends_with(['.', ' '])
-                || matches!(prefix.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-                || ((prefix.starts_with("COM") || prefix.starts_with("LPT"))
-                    && prefix.len() == 4
-                    && prefix.as_bytes()[3].is_ascii_digit())
-            {
-                return Err(invalid_path().into());
-            }
         }
-        #[cfg(not(windows))]
-        let _ = name;
     }
     Ok(path.to_path_buf())
 }
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(target_os = "linux")]
 fn write_file(output: &Path, input: &mut impl Read, size: u64, budget: &mut u64) -> Result<()> {
     *budget = budget
         .checked_sub(size)
@@ -204,7 +163,7 @@ pub(super) fn unpack(_archive: &Path, _folder: &Path, _entry: &str) -> Result<()
     Err(io::Error::other("No package for this platform.").into())
 }
 
-#[cfg(all(test, any(target_os = "linux", windows)))]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 

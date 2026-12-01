@@ -251,13 +251,18 @@ fn app_details(
         {
             action = Some(AppAction::Edit);
         }
-        if location.is_ready()
-            && install::supported()
-            && ui
-                .add_enabled(installing.is_none(), egui::Button::new(install_label))
+        if install::supported() && (location.is_ready() || cfg!(target_os = "linux")) {
+            let label = if location.is_ready() {
+                "Check for updates"
+            } else {
+                "Versions…"
+            };
+            if ui
+                .add_enabled(installing.is_none(), egui::Button::new(label))
                 .clicked()
-        {
-            action = Some(AppAction::Install);
+            {
+                action = Some(AppAction::Versions);
+            }
         }
         ui.hyperlink_to(
             "Releases",

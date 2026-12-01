@@ -16,15 +16,21 @@ The release includes `SHA256SUMS.txt` for all five downloads.
 
 ## Install and launch apps
 
-Select OxyBrush, OxyBrush Beta, or OxyCharacter and click **Install latest**. OxyStudio checks that app’s GitHub repo and verifies the package against the published SHA-256 digest before installing it. Click **Open** when the install is ready. Use **Install latest** again to check for a newer release. OxyBrush follows stable releases, OxyBrush Beta follows prereleases, and OxyCharacter can install its latest published alpha.
+Select OxyBrush, OxyBrush Beta, or OxyCharacter and click **Install latest**. OxyStudio uses the app’s official GitHub release and verifies the download against its SHA-256 digest. OxyBrush follows stable releases, OxyBrush Beta follows prereleases, and OxyCharacter includes alpha releases.
 
-Managed apps live under `OxyStudio/Apps` in your local user data directory. OxyStudio keeps each app and version in its own folder, so both OxyBrush channels can stay installed. A failed download or install leaves the previous copy available. OxyCharacter uses its normal user data directory across managed updates.
+- **Windows** opens the app's official setup executable. Choose the install directory and any shortcut options in the wizard. OxyStudio detects the new location from the Windows installation record.
+- **macOS** installs the app from its universal DMG.
+- **Linux** installs the portable tarball. Use **Versions…** to choose an older release from the list of verified Linux packages.
+
+After installing, click **Check for updates** to compare the installed version with the latest available package. The app stays installed until you choose to update. On Linux the update dialog also lists earlier versions. A manually located copy may have an unknown version.
+
+Managed apps live under `OxyStudio/Apps` in your local user data directory. After a successful upgrade OxyStudio removes older managed versions for that app. It preserves newer copies when you choose an earlier Linux release. Windows setup manages its own install directory. OxyCharacter uses its normal user data directory across managed updates.
 
 ## Use an existing installation
 
 Select an app in the Applications dock. Click **Open** when it is ready, or click **Locate…** and choose its executable. On macOS you can enter the full path to an installed `.app` bundle in the location field. **Releases** opens the app's GitHub releases. After installing an app, click **Rescan apps**. To clear a saved location, open **Change path** and click **Use automatic location**. A saved path that has moved or disappeared needs to be fixed or cleared before you can launch that app.
 
-- **Windows** checks Program Files for the default OxyBrush and OxyBrush Beta installer paths. It also checks Local AppData and Program Files for OxyCharacter.
+- **Windows** checks official installation records, including custom locations. It also checks the default install folders.
 - **macOS** checks the system and user Applications folders. Keep both Brush channels installed by giving their bundles different names. The scanner checks the bundle's version information to tell the channels apart.
 - **Linux** checks for `oxybrush-stable`, `oxybrush-beta`, and `oxycharacter` on `PATH`. Use **Locate…** for portable builds. For an existing app installed through Flatpak, you can point the launcher at an executable wrapper. The OxyStudio Flatpak runs installed apps on the host and needs permission to start host processes. Enter the executable’s absolute host path to use an existing installation.
 

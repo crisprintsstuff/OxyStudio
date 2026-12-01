@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Launch the verified Windows setup executable with directory and shortcut options.
+- Check for app updates and select an earlier Linux release in OxyStudio.
+- Remove superseded managed app directories after successful upgrades.
+
 ## 0.0.1
 
 - Launch OxyBrush, OxyBrush Beta, and OxyCharacter from one desktop app.

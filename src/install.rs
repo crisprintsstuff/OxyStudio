@@ -1,5 +1,6 @@
 //! Verified, per-user installs from the three official GitHub repositories.
 
+#[cfg(not(windows))]
 mod package;
 
 use crate::catalog::{self, AppId, AppSpec};
@@ -8,7 +9,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
     error::Error,
-    fs::{self, File},
+    fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
     time::Duration,
@@ -24,13 +25,17 @@ const MAX_RELEASE_LIST: u64 = 4 * 1024 * 1024;
 pub enum Progress {
     Checking,
     Downloading(u64),
+    #[cfg(not(windows))]
     Installing,
+    #[cfg(windows)]
+    Setup,
 }
 
 pub struct Installed {
     pub path: PathBuf,
     pub version: Version,
     pub already_installed: bool,
+    pub cleanup_failed: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -59,8 +64,7 @@ impl Platform {
         };
         let suffix = match self {
             Self::Linux => "linux-x86_64.tar.gz",
-            Self::Windows if character => "windows-x86_64.zip",
-            Self::Windows => "windows-x86_64-portable.zip",
+            Self::Windows => "windows-x86_64-setup.exe",
             Self::Mac => "macos-universal.dmg",
         };
         format!("{version}-{suffix}")
@@ -93,11 +97,11 @@ struct Asset {
     size: u64,
 }
 
-fn latest(releases: &[Release], app: AppId) -> Option<(&Release, Version)> {
+fn channel_releases(releases: &[Release], app: AppId) -> impl Iterator<Item = (&Release, Version)> {
     releases
         .iter()
         .filter(|release| !release.draft)
-        .filter(|release| match app {
+        .filter(move |release| match app {
             AppId::Brush => !release.prerelease,
             AppId::BrushBeta => release.prerelease,
             AppId::Character => true,
@@ -106,6 +110,41 @@ fn latest(releases: &[Release], app: AppId) -> Option<(&Release, Version)> {
             let version = Version::parse(release.tag_name.strip_prefix('v')?).ok()?;
             Some((release, version))
         })
+}
+
+fn usable_asset(asset: &Asset) -> Option<&str> {
+    if asset.size == 0 || asset.size > MAX_DOWNLOAD {
+        return None;
+    }
+    asset
+        .digest
+        .as_deref()
+        .and_then(|digest| digest.strip_prefix("sha256:"))
+        .filter(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
+fn release_choices(releases: &[Release], platform: Platform, app: AppId) -> Vec<Version> {
+    let mut versions: Vec<_> = channel_releases(releases, app)
+        .filter(|(release, version)| {
+            let name = platform.asset(app, &release.tag_name, version);
+            release
+                .assets
+                .iter()
+                .any(|asset| asset.name == name && usable_asset(asset).is_some())
+        })
+        .map(|(_, version)| version)
+        .collect();
+    versions.sort_unstable_by(|a, b| b.cmp_precedence(a));
+    versions
+}
+
+fn select_release<'a>(
+    releases: &'a [Release],
+    app: AppId,
+    selected: Option<&Version>,
+) -> Option<(&'a Release, Version)> {
+    channel_releases(releases, app)
+        .filter(|(_, version)| selected.is_none_or(|selected| selected == version))
         .max_by(|(_, a), (_, b)| a.cmp_precedence(b))
 }
 
@@ -140,12 +179,20 @@ pub fn managed(app: AppSpec) -> Option<PathBuf> {
         .find(|path| catalog::usable_path(path))
 }
 
-pub fn install(app: AppSpec, mut progress: impl FnMut(Progress)) -> Result<Installed> {
-    let platform =
-        Platform::current().ok_or_else(|| io::Error::other("No package for this platform."))?;
-    let root =
-        app_dir(app).ok_or_else(|| io::Error::other("Could not find the user data folder."))?;
-    let client: ureq::Agent = ureq::Agent::config_builder()
+pub fn installed_version(app: AppSpec, path: &Path) -> Option<Version> {
+    let platform = Platform::current()?;
+    if let Some(dir) = path
+        .parent()
+        .filter(|dir| app_dir(app).is_some_and(|root| dir.parent() == Some(root.as_path())))
+        .filter(|dir| path == dir.join(platform.entry(app.id)))
+    {
+        return Version::parse(dir.file_name()?.to_str()?).ok();
+    }
+    catalog::native_version(app.id, path)
+}
+
+fn client() -> ureq::Agent {
+    ureq::Agent::config_builder()
         .https_only(true)
         .tls_config(
             TlsConfig::builder()
@@ -155,8 +202,10 @@ pub fn install(app: AppSpec, mut progress: impl FnMut(Progress)) -> Result<Insta
         .timeout_global(Some(Duration::from_secs(600)))
         .user_agent("OxyStudio")
         .build()
-        .into();
-    progress(Progress::Checking);
+        .into()
+}
+
+fn fetch_releases(client: &ureq::Agent, app: AppSpec) -> Result<Vec<Release>> {
     let url = format!(
         "https://api.github.com/repos/{OWNER}/{}/releases?per_page=30",
         app.repository
@@ -165,20 +214,61 @@ pub fn install(app: AppSpec, mut progress: impl FnMut(Progress)) -> Result<Insta
         .get(&url)
         .header("Accept", "application/vnd.github+json")
         .call()?;
-    let releases: Vec<Release> =
-        serde_json::from_reader(response.body_mut().as_reader().take(MAX_RELEASE_LIST))?;
-    let (release, version) =
-        latest(&releases, app.id).ok_or_else(|| io::Error::other("No release is available."))?;
-    let dest = root.join(version.to_string());
-    let entry = platform.entry(app.id);
-    let path = dest.join(entry);
-    if catalog::usable_path(&path) {
-        return Ok(Installed {
-            path,
-            version,
-            already_installed: true,
-        });
-    }
+    Ok(serde_json::from_reader(
+        response.body_mut().as_reader().take(MAX_RELEASE_LIST),
+    )?)
+}
+
+pub fn versions(app: AppSpec) -> Result<Vec<Version>> {
+    let platform =
+        Platform::current().ok_or_else(|| io::Error::other("No package for this platform."))?;
+    Ok(release_choices(
+        &fetch_releases(&client(), app)?,
+        platform,
+        app.id,
+    ))
+}
+
+pub fn install(
+    app: AppSpec,
+    selected: Option<&Version>,
+    mut progress: impl FnMut(Progress),
+) -> Result<Option<Installed>> {
+    let platform =
+        Platform::current().ok_or_else(|| io::Error::other("No package for this platform."))?;
+    let root =
+        app_dir(app).ok_or_else(|| io::Error::other("Could not find the user data folder."))?;
+    progress(Progress::Checking);
+    let client = client();
+    let releases = fetch_releases(&client, app)?;
+    let (release, version) = select_release(&releases, app.id, selected)
+        .ok_or_else(|| io::Error::other("That release is no longer available."))?;
+    fs::create_dir_all(&root)?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(root.join(".install-lock"))?;
+    lock.try_lock()
+        .map_err(|error| io::Error::other(format!("Could not start another install. {error}")))?;
+
+    #[cfg(not(windows))]
+    let (dest, entry, path) = {
+        let dest = root.join(version.to_string());
+        let entry = platform.entry(app.id);
+        let path = dest.join(entry);
+        if validate_entry(app.id, &dest, entry).is_ok() {
+            let cleanup_failed = clean_old_versions(&root, &path, &version, entry);
+            return Ok(Some(Installed {
+                path,
+                version,
+                already_installed: true,
+                cleanup_failed,
+            }));
+        }
+        (dest, entry, path)
+    };
 
     let name = platform.asset(app.id, &release.tag_name, &version);
     let asset = release
@@ -191,17 +281,10 @@ pub fn install(app: AppSpec, mut progress: impl FnMut(Progress)) -> Result<Insta
                 release.tag_name
             ))
         })?;
-    let expected = asset
-        .digest
-        .as_deref()
-        .and_then(|digest| digest.strip_prefix("sha256:"))
-        .filter(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .ok_or_else(|| io::Error::other("GitHub has no SHA-256 digest for this package."))?;
-    if asset.size == 0 || asset.size > MAX_DOWNLOAD {
-        return Err(io::Error::other("Unexpected release package size.").into());
-    }
+    let expected = usable_asset(asset).ok_or_else(|| {
+        io::Error::other("The release download has no valid size or SHA-256 digest.")
+    })?;
 
-    fs::create_dir_all(&root)?;
     let work = tempfile::TempDir::new_in(&root)?;
     let archive = work.path().join(&name);
     let url = format!(
@@ -214,25 +297,72 @@ pub fn install(app: AppSpec, mut progress: impl FnMut(Progress)) -> Result<Insta
     verify_download(&mut input, &mut output, asset.size, expected, &mut progress)?;
     drop(output);
 
-    progress(Progress::Installing);
-    let extracted = work.path().join("app");
-    fs::create_dir(&extracted)?;
-    package::unpack(&archive, &extracted, entry)?;
-    validate_entry(app.id, &extracted, entry)?;
-
-    if let Err(error) = fs::rename(&extracted, &dest) {
-        // Two launcher instances can download the same version at once.
-        if !catalog::usable_path(&path) {
-            return Err(error.into());
+    #[cfg(windows)]
+    let path = {
+        progress(Progress::Setup);
+        let status = std::process::Command::new(&archive)
+            .arg("/NORESTART")
+            .status()?;
+        match status.code() {
+            Some(0) => {}
+            Some(2 | 5) => return Ok(None),
+            _ => {
+                return Err(
+                    io::Error::other(format!("Windows setup exited with {status}.")).into(),
+                );
+            }
         }
+        catalog::windows_installation(app.id, Some(&version)).ok_or_else(|| {
+            io::Error::other("Setup finished. Use Locate… to select the installed executable.")
+        })?
+    };
+
+    #[cfg(not(windows))]
+    {
+        progress(Progress::Installing);
+        let extracted = work.path().join("app");
+        fs::create_dir(&extracted)?;
+        package::unpack(&archive, &extracted, entry)?;
+        validate_entry(app.id, &extracted, entry)?;
+        fs::rename(&extracted, &dest)?;
     }
-    Ok(Installed {
+
+    let cleanup_failed = clean_old_versions(&root, &path, &version, platform.entry(app.id));
+    Ok(Some(Installed {
         path,
         version,
         already_installed: false,
-    })
+        cleanup_failed,
+    }))
 }
 
+fn clean_old_versions(root: &Path, active: &Path, new: &Version, entry_name: &str) -> bool {
+    let Ok(entries) = fs::read_dir(root) else {
+        return true;
+    };
+    let mut failed = false;
+    for entry in entries.flatten() {
+        let Some(version) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| Version::parse(name).ok())
+        else {
+            continue;
+        };
+        let folder = entry.path();
+        if !version.cmp_precedence(new).is_lt()
+            || active.starts_with(&folder)
+            || !entry.file_type().is_ok_and(|kind| kind.is_dir())
+            || !catalog::usable_path(&folder.join(entry_name))
+        {
+            continue;
+        }
+        failed |= fs::remove_dir_all(folder).is_err();
+    }
+    failed
+}
+
+#[cfg(not(windows))]
 fn validate_entry(app: AppId, folder: &Path, entry: &str) -> Result<()> {
     let executable = folder.join(entry);
     if !catalog::usable_path(&executable) {
@@ -307,15 +437,21 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            latest(&releases, AppId::Brush).unwrap().0.tag_name,
+            select_release(&releases, AppId::Brush, None)
+                .unwrap()
+                .0
+                .tag_name,
             "v5.0.0"
         );
         assert_eq!(
-            latest(&releases, AppId::BrushBeta).unwrap().0.tag_name,
+            select_release(&releases, AppId::BrushBeta, None)
+                .unwrap()
+                .0
+                .tag_name,
             "v6.0.0-beta.9"
         );
         assert_eq!(
-            latest(&releases[1..2], AppId::Character)
+            select_release(&releases[1..2], AppId::Character, None)
                 .unwrap()
                 .0
                 .tag_name,
@@ -328,12 +464,67 @@ mod tests {
         let version = Version::parse("0.0.1-alpha").unwrap();
         assert_eq!(
             Platform::Windows.asset(AppId::Character, "v0.0.1-alpha", &version),
-            "OxyCharacter-v0.0.1-alpha-windows-x86_64.zip"
+            "OxyCharacter-v0.0.1-alpha-windows-x86_64-setup.exe"
         );
         assert_eq!(
             Platform::Mac.asset(AppId::BrushBeta, "v0.0.1-alpha", &version),
             "OxyBrush-0.0.1-alpha-macos-universal.dmg"
         );
+    }
+
+    #[test]
+    fn choices_only_include_verified_packages_for_the_channel() {
+        let make = |tag: &str, prerelease: bool, suffix: &str, digest: Option<String>| Release {
+            tag_name: format!("v{tag}"),
+            draft: false,
+            prerelease,
+            assets: vec![Asset {
+                name: format!("OxyBrush-{tag}-{suffix}"),
+                size: 512,
+                digest,
+            }],
+        };
+        let digest = Some(format!("sha256:{}", "e".repeat(64)));
+        let releases = [
+            make("4.3.0", false, "windows-x86_64-setup.exe", digest.clone()),
+            make("4.2.0", false, "linux-x86_64.tar.gz", digest.clone()),
+            make("4.1.0", false, "linux-x86_64.tar.gz", digest.clone()),
+            make("4.0.0", false, "linux-x86_64.tar.gz", None),
+            make("5.0.0-beta.1", true, "linux-x86_64.tar.gz", digest),
+        ];
+        let versions = release_choices(&releases, Platform::Linux, AppId::Brush);
+        assert_eq!(
+            versions.iter().map(Version::to_string).collect::<Vec<_>>(),
+            ["4.2.0", "4.1.0"]
+        );
+        let (release, _) = select_release(&releases, AppId::Brush, Some(&versions[1])).unwrap();
+        assert_eq!(release.tag_name, "v4.1.0");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn removes_older_managed_versions_after_validation() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for version in ["4.1.0", "4.2.0", "4.3.0", "other"] {
+            let folder = root.join(version);
+            fs::create_dir(&folder).unwrap();
+            let executable = folder.join("oxybrush");
+            File::create(&executable).unwrap();
+            fs::set_permissions(executable, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        fs::create_dir(root.join("4.0.0")).unwrap();
+        assert!(!clean_old_versions(
+            root,
+            &root.join("4.2.0/oxybrush"),
+            &Version::parse("4.2.0").unwrap(),
+            "oxybrush",
+        ));
+        assert!(!root.join("4.1.0").exists());
+        for kept in ["4.0.0", "4.2.0", "4.3.0", "other"] {
+            assert!(root.join(kept).exists());
+        }
     }
 
     #[test]
