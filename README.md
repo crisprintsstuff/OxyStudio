@@ -1,9 +1,8 @@
 # OxyStudio
 
-OxyStudio is a desktop launcher for OxyBrush, OxyBrush Beta, and OxyCharacter. Each app has its own saved location, so you can launch stable and beta side by side.
+OxyStudio puts OxyBrush, OxyBrush Beta, and OxyCharacter in one desktop library. See what’s installed, open any app, and check all three update channels together. OxyBrush and OxyBrush Beta keep separate install locations so you can test them side by side.
 
-
-![OxyStudio with OxyBrush selected and ready to open](docs/images/launcher.png)
+![OxyStudio’s app library showing OxyBrush and OxyBrush Beta ready to open and OxyCharacter available to install](docs/images/launcher.png)
 
 ## Install OxyStudio
 
@@ -19,17 +18,13 @@ The release includes `SHA256SUMS.txt` for all five downloads.
 
 ## Install and launch apps
 
-Select OxyBrush, OxyBrush Beta, or OxyCharacter and click **Install latest**. OxyStudio uses the app’s official GitHub release and verifies the download against its SHA-256 digest. OxyBrush follows stable releases, OxyBrush Beta follows prereleases, and OxyCharacter includes alpha releases.
+Click **Install** beside OxyBrush, OxyBrush Beta, or OxyCharacter. OxyStudio selects the newest available package for your platform from the app’s official GitHub repository and verifies its SHA-256 digest. OxyBrush follows stable releases, OxyBrush Beta follows prereleases, and OxyCharacter includes alpha releases. A new tag becomes installable once its verified package is available.
 
-- **Windows** opens the app's official setup executable. Choose the install directory and any shortcut options in the wizard. OxyStudio detects the new location from the Windows installation record.
+- **Windows** opens the app’s official setup executable. Choose the install directory and any shortcut options in the wizard. OxyStudio detects the new location from the Windows installation record.
 - **macOS** installs the app from its universal DMG.
-- **Linux** installs the portable tarball. Use **Versions…** to choose an older release from the list of verified Linux packages.
+- **Linux** installs the portable tarball. Use **Manage → Versions…** to choose an earlier release from the list of verified Linux packages.
 
-After installing, click **Check for updates** to compare the installed version with the latest available package. The app stays installed until you choose to update. On Linux the update dialog also lists earlier versions. A manually located copy may have an unknown version.
-
-![OxyStudio showing earlier Linux versions](docs/images/linux-versions.png)
-
-![OxyStudio offering an update from OxyBrush 4.2.3 to 4.2.4](docs/images/app-update.png)
+Use **Check app updates** to compare all three channels at once. When an installed version is known, **Update** appears beside an app with a newer available package. **Open** launches the installed copy. **Manage → Versions…** shows the verified releases for that app, including for copies with an unknown version. An install or update shows its progress on the app’s own row.
 
 Managed apps live under `OxyStudio/Apps` in your local user data directory. After a successful upgrade OxyStudio removes older managed versions for that app. It preserves newer copies when you choose an earlier Linux release. Windows setup manages its own install directory. OxyCharacter uses its normal user data directory across managed updates.
 
@@ -39,7 +34,7 @@ Open **Launcher updates…** to check for a new OxyStudio release. Automatic che
 
 ## Use an existing installation
 
-Select an app in the Applications dock. Click **Open** when it is ready, or click **Locate…** and choose its executable. On macOS you can enter the full path to an installed `.app` bundle in the location field. **Releases** opens the app's GitHub releases. After installing an app, click **Rescan apps**. To clear a saved location, open **Change path** and click **Use automatic location**. A saved path that has moved or disappeared needs to be fixed or cleared before you can launch that app.
+Click **Open** beside a detected app, or **Locate…** and choose an executable. On macOS you can enter the full path to an installed `.app` bundle in the location field. **Manage** also offers the app’s release notes and lets you copy a saved location. Use **Rescan apps** after installing an app outside OxyStudio. To clear a saved path, choose **Manage → Change location… → Use automatic location**. If the saved app moved, use **Fix location** to point OxyStudio to the new path.
 
 - **Windows** checks official installation records, including custom locations. It also checks the default install folders.
 - **macOS** checks the system and user Applications folders. Keep both Brush channels installed by giving their bundles different names. The scanner checks the bundle's version information to tell the channels apart.
@@ -58,7 +53,7 @@ cargo test --locked
 
 On Debian or Ubuntu, install a C toolchain, `pkg-config`, `libgl1-mesa-dev`, `libwayland-dev`, `libxkbcommon-dev`, `libxcb-render0-dev`, `libxcb-shape0-dev`, and `libxcb-xfixes0-dev`. The file picker uses the desktop portal. Enter an absolute path directly if a file picker is unavailable.
 
-`src/catalog.rs` defines the supported apps, installation discovery, and launch behavior. `src/studio_ui.rs` draws the workspace, and `src/main.rs` manages saved locations.
+`src/catalog.rs` defines the supported apps, installation discovery, and launch behavior. `src/studio_ui.rs` draws the library, `src/releases.rs` manages background checks, and `src/main.rs` manages saved locations.
 
 ## Release
 

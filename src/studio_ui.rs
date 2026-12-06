@@ -1,34 +1,34 @@
-//! Desktop workspace chrome and application views.
+//! Library view and desktop chrome.
 
-use crate::{APPS, AppAction, AppSpec, Location, Studio, install};
+use crate::{APPS, AppAction, AppSpec, Location, Studio, install, releases};
 use eframe::egui::{self, Color32, RichText, Stroke};
+use semver::Version;
 
-const BACKGROUND: Color32 = Color32::from_rgb(18, 22, 30);
-const PANEL: Color32 = Color32::from_rgb(25, 30, 39);
-const WINDOW: Color32 = Color32::from_rgb(33, 40, 50);
-const BORDER: Color32 = Color32::from_rgb(51, 62, 76);
-const TEXT: Color32 = Color32::from_rgb(224, 229, 236);
-const MUTED: Color32 = Color32::from_rgb(165, 175, 191);
-const TERRACOTTA: Color32 = Color32::from_rgb(224, 122, 79);
-const READY: Color32 = Color32::from_rgb(141, 202, 169);
+const BACKGROUND: Color32 = Color32::from_rgb(21, 22, 25);
+const PANEL: Color32 = Color32::from_rgb(30, 32, 36);
+const WINDOW: Color32 = Color32::from_rgb(36, 38, 43);
+const BORDER: Color32 = Color32::from_rgb(57, 61, 68);
+const TEXT: Color32 = Color32::from_rgb(230, 232, 237);
+const MUTED: Color32 = Color32::from_rgb(170, 175, 185);
+const TERRACOTTA: Color32 = Color32::from_rgb(233, 138, 99);
+const READY: Color32 = Color32::from_rgb(151, 206, 171);
 pub(super) const WARNING: Color32 = Color32::from_rgb(240, 161, 131);
 
 pub(super) fn visuals() -> egui::Visuals {
-    // OxyBrush Beta's workspace palette, independent of its editor theme state.
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = PANEL;
     visuals.window_fill = WINDOW;
     visuals.extreme_bg_color = BACKGROUND;
-    visuals.faint_bg_color = Color32::from_rgb(30, 36, 46);
+    visuals.faint_bg_color = Color32::from_rgb(34, 36, 41);
     visuals.window_stroke = Stroke::new(1.0, BORDER);
     visuals.override_text_color = Some(TEXT);
     visuals.hyperlink_color = TERRACOTTA;
     visuals.selection.bg_fill = TERRACOTTA.linear_multiply(0.45);
     visuals.selection.stroke = Stroke::new(1.0, TERRACOTTA);
     for (widget, fill) in [
-        (&mut visuals.widgets.inactive, Color32::from_rgb(32, 39, 49)),
-        (&mut visuals.widgets.hovered, Color32::from_rgb(43, 51, 64)),
-        (&mut visuals.widgets.active, Color32::from_rgb(49, 59, 74)),
+        (&mut visuals.widgets.inactive, Color32::from_rgb(39, 41, 47)),
+        (&mut visuals.widgets.hovered, Color32::from_rgb(53, 56, 64)),
+        (&mut visuals.widgets.active, Color32::from_rgb(64, 67, 75)),
     ] {
         widget.bg_fill = fill;
         widget.weak_bg_fill = fill;
@@ -40,258 +40,318 @@ pub(super) fn visuals() -> egui::Visuals {
 pub(super) fn primary_button(label: &str) -> egui::Button<'_> {
     egui::Button::new(RichText::new(label).strong().color(BACKGROUND))
         .fill(TERRACOTTA)
-        .min_size(egui::vec2(90.0, 27.0))
+        .min_size(egui::vec2(84.0, 28.0))
 }
 
 impl Studio {
     pub(super) fn show_launcher(&mut self, ui: &mut egui::Ui) {
         let chrome = egui::Frame::new()
             .fill(PANEL)
-            .inner_margin(egui::Margin::symmetric(12, 8));
+            .inner_margin(egui::Margin::symmetric(16, 8));
         egui::Panel::top("toolbar").frame(chrome).show(ui, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new("OxyStudio").strong().size(16.0));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Rescan apps").clicked() {
-                        self.rescan();
-                        self.status = "Checked app locations.".into();
+                ui.separator();
+                let checking = self.releases.checking();
+                if ui
+                    .add_enabled(
+                        install::supported() && !checking,
+                        egui::Button::new(if checking {
+                            "Checking apps…"
+                        } else {
+                            "Check app updates"
+                        }),
+                    )
+                    .clicked()
+                {
+                    self.rescan();
+                    for app in APPS {
+                        self.releases.check(app, ui.ctx());
                     }
-                    let launcher = if self.launcher_updater.offered() {
-                        "OxyStudio update available"
-                    } else {
-                        "Launcher updates…"
-                    };
-                    if ui.button(launcher).clicked() {
-                        self.launcher_updater.show_window = true;
+                }
+                if ui.button("Rescan apps").clicked() {
+                    self.rescan();
+                    self.status = "Checked app locations.".into();
+                }
+                let launcher = if self.launcher_updater.offered() {
+                    "OxyStudio update available"
+                } else {
+                    "Launcher updates…"
+                };
+                if ui.button(launcher).clicked() {
+                    self.launcher_updater.show_window = true;
+                }
+            });
+        });
+        if !self.status.is_empty() {
+            egui::Panel::bottom("status").frame(chrome).show(ui, |ui| {
+                ui.add(egui::Label::new(RichText::new(&self.status).color(MUTED)).truncate())
+                    .on_hover_text(&self.status);
+            });
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(16))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.heading("Applications");
+                    ui.add_space(8.0);
+                    let installing = self.install_job.as_ref().map(|job| job.app.id);
+                    for app in &APPS {
+                        let progress = self
+                            .install_job
+                            .as_ref()
+                            .filter(|job| job.app.id == app.id)
+                            .map(|job| job.progress);
+                        let action = ui
+                            .push_id(app.repository, |ui| {
+                                app_row(
+                                    ui,
+                                    app,
+                                    &self.locations[&app.id],
+                                    self.releases.get(app.id),
+                                    progress,
+                                    installing.is_none(),
+                                )
+                            })
+                            .inner;
+                        if let Some(action) = action {
+                            self.handle_app_action(app, action, ui.ctx());
+                        }
+                        ui.add_space(8.0);
                     }
                 });
             });
-        });
-        egui::Panel::bottom("status").frame(chrome).show(ui, |ui| {
-            let ready = self
-                .locations
-                .values()
-                .filter(|location| location.is_ready())
-                .count();
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(format!("{ready} of {} apps ready", APPS.len())).color(MUTED),
-                );
-                if !self.status.is_empty() {
-                    ui.separator();
-                    ui.add(egui::Label::new(RichText::new(&self.status).color(MUTED)).truncate())
-                        .on_hover_text(&self.status);
-                }
-            });
-        });
-        egui::Panel::left("applications")
-            .resizable(false)
-            .exact_size(218.0)
-            .frame(chrome)
-            .show(ui, |ui| {
-                ui.add_space(5.0);
-                ui.label(RichText::new("Applications").strong());
-                ui.add_space(7.0);
-                for app in &APPS {
-                    ui.push_id(app.name, |ui| {
-                        if app_tab(ui, app, &self.locations[&app.id], self.selected == app.id)
-                            .clicked()
-                        {
-                            self.selected = app.id;
-                        }
-                    });
-                }
-            });
-
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(24))
-            .show(ui, |ui| {
-                let app = APPS
-                    .iter()
-                    .find(|app| app.id == self.selected)
-                    .unwrap_or(&APPS[0]);
-                let installing = self.install_job.as_ref().map(|job| job.app.id);
-                if let Some(action) = app_details(ui, app, &self.locations[&app.id], installing) {
-                    self.handle_app_action(app, action, ui.ctx());
-                }
-            });
     }
 }
 
-impl Location {
-    fn is_ready(&self) -> bool {
-        matches!(self, Self::Ready(_))
-    }
-
-    fn status(&self) -> (&'static str, Color32) {
-        match self {
-            Self::Ready(_) => ("Ready", READY),
-            Self::Unavailable(_) => ("Location unavailable", WARNING),
-            Self::Missing => ("App location needed", MUTED),
-        }
-    }
-}
-
-fn app_tab(ui: &mut egui::Ui, app: &AppSpec, location: &Location, active: bool) -> egui::Response {
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 48.0), egui::Sense::click());
-    let painter = ui.painter();
-    if active || response.hovered() || response.has_focus() {
-        let fill = if active {
-            WINDOW
-        } else {
-            ui.visuals().widgets.hovered.weak_bg_fill
-        };
-        let border = if response.has_focus() {
-            TERRACOTTA
-        } else {
-            BORDER
-        };
-        painter.rect(
-            rect,
-            4,
-            fill,
-            Stroke::new(1.0, border),
-            egui::StrokeKind::Inside,
-        );
-    }
-    if active {
-        let x = rect.left() + 2.0;
-        painter.vline(
-            x,
-            (rect.top() + 6.0)..=(rect.bottom() - 6.0),
-            Stroke::new(2.0, TERRACOTTA),
-        );
-    }
-    let [r, g, b] = app.accent;
-    let accent = Color32::from_rgb(r, g, b);
-    let icon = egui::Rect::from_center_size(
-        rect.left_center() + egui::vec2(24.0, 0.0),
-        egui::Vec2::splat(28.0),
-    );
-    painter.rect_filled(icon, 4, accent.gamma_multiply(0.17));
-    painter.text(
-        icon.center(),
-        egui::Align2::CENTER_CENTER,
-        app.mark,
-        egui::FontId::proportional(13.0),
-        accent,
-    );
-    painter.text(
-        rect.left_top() + egui::vec2(46.0, 8.0),
-        egui::Align2::LEFT_TOP,
-        app.name,
-        egui::FontId::proportional(14.0),
-        TEXT,
-    );
-    let (status, color) = location.status();
-    painter.text(
-        rect.left_top() + egui::vec2(46.0, 26.0),
-        egui::Align2::LEFT_TOP,
-        status,
-        egui::FontId::proportional(11.5),
-        color,
-    );
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::Role::Button,
-            true,
-            active,
-            format!("{}, {status}", app.name),
-        )
-    });
-    response
-}
-
-fn app_details(
+fn app_row(
     ui: &mut egui::Ui,
     app: &AppSpec,
     location: &Location,
-    installing: Option<crate::AppId>,
+    check: Option<&releases::Check>,
+    progress: Option<install::Progress>,
+    can_install: bool,
 ) -> Option<AppAction> {
-    ui.heading(RichText::new(app.name).size(24.0).strong());
-    ui.label(RichText::new(app.description).color(MUTED));
-    ui.add_space(12.0);
-    ui.separator();
-    ui.add_space(9.0);
-
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Installation").strong());
-        let (status, color) = location.status();
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.colored_label(color, status);
+    let latest = check.and_then(releases::Check::latest);
+    let update = latest.and_then(|version| releases::update_available(location.version(), version));
+    let controls = |ui: &mut egui::Ui| {
+        app_actions(
+            ui,
+            app,
+            location,
+            latest,
+            update,
+            progress.is_some(),
+            can_install,
+        )
+    };
+    let identify = |ui: &mut egui::Ui| {
+        ui.horizontal(|ui| {
+            let [r, g, b] = app.accent;
+            let color = Color32::from_rgb(r, g, b);
+            let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(38.0), egui::Sense::hover());
+            ui.painter()
+                .rect_filled(rect, 6, color.gamma_multiply(0.21));
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                app.mark,
+                egui::FontId::proportional(15.0),
+                color,
+            );
+            ui.vertical(|ui| {
+                ui.label(RichText::new(app.name).strong().size(16.0));
+                ui.add(egui::Label::new(RichText::new(app.description).color(MUTED)).truncate())
+                    .on_hover_text(app.description);
+            });
         });
-    });
-    ui.add_space(3.0);
+    };
     egui::Frame::new()
         .fill(PANEL)
         .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(4)
-        .inner_margin(egui::Margin::symmetric(10, 8))
+        .corner_radius(6)
+        .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            let text = match location {
-                Location::Ready(path) | Location::Unavailable(path) => path.display().to_string(),
-                Location::Missing => "No executable selected".into(),
-            };
-            ui.add(egui::Label::new(RichText::new(&text).color(MUTED)).truncate())
-                .on_hover_text(text);
-        });
-
-    ui.add_space(10.0);
-    let mut action = None;
-    let own_install = installing == Some(app.id);
-    let install_label = if own_install {
-        "Installing…"
-    } else {
-        "Install latest"
-    };
-    ui.horizontal(|ui| {
-        let path_label = if matches!(location, Location::Missing) {
-            "Locate…"
-        } else {
-            "Change path"
-        };
-        if (location.is_ready() || install::supported())
-            && ui
-                .add_enabled(!own_install, egui::Button::new(path_label))
-                .clicked()
-        {
-            action = Some(AppAction::Edit);
-        }
-        if install::supported() && (location.is_ready() || cfg!(target_os = "linux")) {
-            let label = if location.is_ready() {
-                "Check for updates"
+            let action = if ui.available_width() >= 440.0 {
+                ui.horizontal(|ui| {
+                    let label_width = ui.available_width() - 234.0;
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(label_width, 38.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        identify,
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), controls)
+                        .inner
+                })
+                .inner
             } else {
-                "Versions…"
+                identify(ui);
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(controls).inner
             };
+            ui.add_space(3.0);
+            if let Some(progress) = progress {
+                show_progress(ui, progress);
+            } else {
+                show_status(ui, location, check, update);
+            }
+            action
+        })
+        .inner
+}
+
+fn app_actions(
+    ui: &mut egui::Ui,
+    app: &AppSpec,
+    location: &Location,
+    latest: Option<&Version>,
+    update: Option<&Version>,
+    working: bool,
+    can_install: bool,
+) -> Option<AppAction> {
+    let mut action = None;
+    let (label, primary, enabled) = match location {
+        Location::Ready { .. } => ("Open", AppAction::Launch, !working),
+        Location::Unavailable(_) => ("Fix location", AppAction::Edit, !working),
+        Location::Missing if install::supported() => (
+            if working { "Installing…" } else { "Install" },
+            AppAction::Install(latest.cloned()),
+            can_install,
+        ),
+        Location::Missing => ("Locate…", AppAction::Edit, !working),
+    };
+    if ui.add_enabled(enabled, primary_button(label)).clicked() {
+        action = Some(primary);
+    }
+    if let Some(version) = update {
+        if ui
+            .add_enabled(can_install, egui::Button::new("Update"))
+            .on_hover_text(format!("Install {version}"))
+            .clicked()
+        {
+            action = Some(AppAction::Install(Some(version.clone())));
+        }
+    } else if matches!(location, Location::Missing)
+        && install::supported()
+        && ui
+            .add_enabled(!working, egui::Button::new("Locate…"))
+            .clicked()
+    {
+        action = Some(AppAction::Edit);
+    }
+    ui.menu_button("Manage", |ui| {
+        if let Location::Ready { path, .. } | Location::Unavailable(path) = location {
             if ui
-                .add_enabled(installing.is_none(), egui::Button::new(label))
+                .add_enabled(!working, egui::Button::new("Change location…"))
+                .on_hover_text(path.display().to_string())
+                .clicked()
+            {
+                action = Some(AppAction::Edit);
+                ui.close();
+            }
+            if ui.button("Copy location").clicked() {
+                ui.ctx().copy_text(path.display().to_string());
+                ui.close();
+            }
+        }
+        if install::supported() {
+            if matches!(location, Location::Unavailable(_))
+                && ui
+                    .add_enabled(can_install, egui::Button::new("Install"))
+                    .clicked()
+            {
+                action = Some(AppAction::Install(latest.cloned()));
+                ui.close();
+            }
+            if ui
+                .add_enabled(can_install, egui::Button::new("Versions…"))
                 .clicked()
             {
                 action = Some(AppAction::Versions);
+                ui.close();
             }
         }
         ui.hyperlink_to(
-            "Releases",
+            "Release notes",
             format!(
                 "https://github.com/crisprintsstuff/{}/releases",
                 app.repository
             ),
-        )
-        .on_hover_text(format!("View {} releases on GitHub", app.name));
-
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let (label, primary_action) = match location {
-                Location::Ready(_) => ("Open", AppAction::Launch),
-                _ if install::supported() => (install_label, AppAction::Install),
-                _ => (path_label, AppAction::Edit),
-            };
-            let enabled = !matches!(primary_action, AppAction::Install) || installing.is_none();
-            if ui.add_enabled(enabled, primary_button(label)).clicked() {
-                action = Some(primary_action);
-            }
-        });
+        );
     });
     action
+}
+
+fn show_status(
+    ui: &mut egui::Ui,
+    location: &Location,
+    check: Option<&releases::Check>,
+    update: Option<&Version>,
+) {
+    let (installed, color) = match location {
+        Location::Ready {
+            version: Some(version),
+            ..
+        } => (format!("Installed {version}"), READY),
+        Location::Ready { version: None, .. } => ("Installed · Version unknown".into(), READY),
+        Location::Unavailable(_) => ("Saved location unavailable".into(), WARNING),
+        Location::Missing => ("Not installed".into(), MUTED),
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(installed).color(color).size(12.0));
+        let (label, color) = match check {
+            Some(releases::Check::Pending(_)) => ("Checking releases…".into(), MUTED),
+            Some(releases::Check::Complete(Err(error))) => {
+                ui.separator();
+                ui.label(
+                    RichText::new("Could not check releases")
+                        .color(WARNING)
+                        .size(12.0),
+                )
+                .on_hover_text(error);
+                return;
+            }
+            Some(releases::Check::Complete(Ok(versions))) => match (update, versions.first()) {
+                (Some(version), _) => (format!("Update available · {version}"), TERRACOTTA),
+                (_, Some(version))
+                    if location
+                        .version()
+                        .is_some_and(|installed| installed.cmp_precedence(version).is_eq()) =>
+                {
+                    ("Up to date".into(), READY)
+                }
+                (_, Some(version)) => (format!("Available · {version}"), MUTED),
+                (_, None) => ("No verified package for this platform".into(), MUTED),
+            },
+            None => return,
+        };
+        ui.separator();
+        ui.label(RichText::new(label).color(color).size(12.0));
+    });
+}
+
+fn show_progress(ui: &mut egui::Ui, progress: install::Progress) {
+    match progress {
+        install::Progress::Downloading(percent) => {
+            ui.add(
+                egui::ProgressBar::new(percent as f32 / 100.0)
+                    .text(format!("Downloading · {percent}%")),
+            );
+        }
+        progress => {
+            let text = match progress {
+                install::Progress::Checking => "Finding a verified package…",
+                #[cfg(not(windows))]
+                install::Progress::Installing => "Installing…",
+                #[cfg(windows)]
+                install::Progress::Setup => "Finish setup in the installer window.",
+                install::Progress::Downloading(_) => unreachable!(),
+            };
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new(text).color(MUTED).size(12.0));
+            });
+        }
+    }
 }
