@@ -8,6 +8,7 @@ mod studio_ui;
 
 use catalog::{APPS, AppId, AppSpec};
 use eframe::egui;
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf, sync::mpsc};
 
@@ -21,9 +22,37 @@ struct Preferences {
 }
 
 enum Location {
-    Ready(PathBuf),
+    Ready {
+        path: PathBuf,
+        version: Option<Version>,
+    },
     Unavailable(PathBuf),
     Missing,
+}
+
+impl Location {
+    fn ready(app: AppSpec, path: PathBuf) -> Self {
+        let version = install::installed_version(app, &path);
+        Self::Ready { path, version }
+    }
+
+    fn installation(&self) -> releases::Installation<'_> {
+        match self {
+            Self::Ready {
+                version: Some(version),
+                ..
+            } => releases::Installation::Version(version),
+            Self::Ready { version: None, .. } => releases::Installation::UnknownVersion,
+            _ => releases::Installation::Missing,
+        }
+    }
+
+    fn version(&self) -> Option<&Version> {
+        match self.installation() {
+            releases::Installation::Version(version) => Some(version),
+            _ => None,
+        }
+    }
 }
 
 struct PathEditor {
@@ -36,7 +65,7 @@ struct PathEditor {
 
 enum AppAction {
     Edit,
-    Install,
+    Install(Option<Version>),
     Launch,
     Versions,
 }
@@ -49,15 +78,16 @@ enum InstallEvent {
 struct InstallJob {
     app: AppSpec,
     events: mpsc::Receiver<InstallEvent>,
+    progress: install::Progress,
 }
 
 struct Studio {
     preferences: Preferences,
     locations: BTreeMap<AppId, Location>,
-    selected: AppId,
     editor: Option<PathEditor>,
     install_job: Option<InstallJob>,
-    releases: Option<releases::Picker>,
+    releases: releases::Library,
+    release_picker: Option<AppId>,
     launcher_updater: launcher_updates::Updater,
     status: String,
 }
@@ -71,10 +101,10 @@ impl Studio {
                 .and_then(|storage| eframe::get_value(storage, SETTINGS_KEY))
                 .unwrap_or_default(),
             locations: BTreeMap::new(),
-            selected: AppId::Brush,
             editor: None,
             install_job: None,
-            releases: None,
+            releases: releases::Library::default(),
+            release_picker: None,
             launcher_updater: launcher_updates::Updater::default(),
             status: String::new(),
         };
@@ -87,11 +117,11 @@ impl Studio {
             .iter()
             .map(|app| {
                 let location = match self.preferences.paths.get(&app.id) {
-                    Some(path) if catalog::usable_path(path) => Location::Ready(path.clone()),
+                    Some(path) if catalog::usable_path(path) => Location::ready(*app, path.clone()),
                     Some(path) => Location::Unavailable(path.clone()),
                     None => install::managed(*app)
                         .or_else(|| catalog::discover(app.id))
-                        .map_or(Location::Missing, Location::Ready),
+                        .map_or(Location::Missing, |path| Location::ready(*app, path)),
                 };
                 (app.id, location)
             })
@@ -102,7 +132,7 @@ impl Studio {
         match action {
             AppAction::Edit => {
                 let path = match &self.locations[&app.id] {
-                    Location::Ready(path) | Location::Unavailable(path) => path.clone(),
+                    Location::Ready { path, .. } | Location::Unavailable(path) => path.clone(),
                     Location::Missing => PathBuf::new(),
                 };
                 self.editor = Some(PathEditor {
@@ -113,19 +143,15 @@ impl Studio {
                     error: None,
                 });
             }
-            AppAction::Install => self.start_install(*app, None, ctx),
+            AppAction::Install(version) => self.start_install(*app, version, ctx),
             AppAction::Versions => {
-                let installed = match &self.locations[&app.id] {
-                    Location::Ready(path) => install::installed_version(*app, path).map_or(
-                        releases::Installation::UnknownVersion,
-                        releases::Installation::Version,
-                    ),
-                    _ => releases::Installation::Missing,
-                };
-                self.releases = Some(releases::Picker::new(*app, installed, ctx));
+                if self.releases.get(app.id).is_none() {
+                    self.releases.check(*app, ctx);
+                }
+                self.release_picker = Some(app.id);
             }
             AppAction::Launch => {
-                let Location::Ready(path) = &self.locations[&app.id] else {
+                let Location::Ready { path, .. } = &self.locations[&app.id] else {
                     return;
                 };
                 self.status = match catalog::launch(path) {
@@ -142,12 +168,7 @@ impl Studio {
         }
     }
 
-    fn start_install(
-        &mut self,
-        app: AppSpec,
-        version: Option<semver::Version>,
-        ctx: &egui::Context,
-    ) {
+    fn start_install(&mut self, app: AppSpec, version: Option<Version>, ctx: &egui::Context) {
         if self.install_job.is_some() {
             return;
         }
@@ -163,31 +184,22 @@ impl Studio {
             ));
             ctx.request_repaint();
         });
-        self.status = format!("Checking {} releases…", app.name);
-        self.install_job = Some(InstallJob { app, events });
+        self.status.clear();
+        self.install_job = Some(InstallJob {
+            app,
+            events,
+            progress: install::Progress::Checking,
+        });
     }
 
     fn poll_install(&mut self) {
-        let Some(job) = &self.install_job else {
+        let Some(job) = &mut self.install_job else {
             return;
         };
         let app = job.app;
         let result = loop {
             match job.events.try_recv() {
-                Ok(InstallEvent::Progress(progress)) => {
-                    self.status = match progress {
-                        install::Progress::Checking => format!("Checking {} releases…", app.name),
-                        install::Progress::Downloading(percent) => {
-                            format!("Downloading {}… {percent}%", app.name)
-                        }
-                        #[cfg(not(windows))]
-                        install::Progress::Installing => format!("Installing {}…", app.name),
-                        #[cfg(windows)]
-                        install::Progress::Setup => {
-                            format!("Finish {} setup in the installer window.", app.name)
-                        }
-                    };
-                }
+                Ok(InstallEvent::Progress(progress)) => job.progress = progress,
                 Ok(InstallEvent::Finished(result)) => break result,
                 Err(mpsc::TryRecvError::Empty) => return,
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -298,19 +310,24 @@ impl eframe::App for Studio {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_install();
+        self.releases.poll();
         self.launcher_updater
             .tick(&mut self.preferences.launcher_updates, ui.ctx());
         self.show_launcher(ui);
         self.path_editor(ui.ctx());
         self.launcher_updater
             .show(&mut self.preferences.launcher_updates, ui.ctx());
-        if let Some(releases) = &mut self.releases {
-            match releases.show(ui.ctx()) {
+        if let Some(id) = self.release_picker
+            && let Some(check) = self.releases.get(id)
+            && let Some(app) = APPS.iter().copied().find(|app| app.id == id)
+        {
+            let installed = self.locations[&id].installation();
+            match releases::show_picker(app, installed, check, ui.ctx()) {
                 releases::Action::Wait => {}
-                releases::Action::Close => self.releases = None,
+                releases::Action::Refresh => self.releases.check(app, ui.ctx()),
+                releases::Action::Close => self.release_picker = None,
                 releases::Action::Install(version) => {
-                    let app = releases.app;
-                    self.releases = None;
+                    self.release_picker = None;
                     self.start_install(app, Some(version), ui.ctx());
                 }
             }
@@ -330,8 +347,8 @@ fn main() -> eframe::Result {
         "OxyStudio",
         eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
-                .with_inner_size([760.0, 366.0])
-                .with_min_inner_size([620.0, 340.0])
+                .with_inner_size([860.0, 422.0])
+                .with_min_inner_size([520.0, 400.0])
                 .with_app_id("io.github.crisprintsstuff.OxyStudio"),
             ..Default::default()
         },

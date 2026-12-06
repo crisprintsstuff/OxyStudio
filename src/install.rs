@@ -123,16 +123,22 @@ fn usable_asset(asset: &Asset) -> Option<&str> {
         .filter(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
+fn verified_releases(
+    releases: &[Release],
+    platform: Platform,
+    app: AppId,
+) -> impl Iterator<Item = (&Release, Version, &Asset, &str)> {
+    channel_releases(releases, app).filter_map(move |(release, version)| {
+        let name = platform.asset(app, &release.tag_name, &version);
+        let asset = release.assets.iter().find(|asset| asset.name == name)?;
+        let digest = usable_asset(asset)?;
+        Some((release, version, asset, digest))
+    })
+}
+
 fn release_choices(releases: &[Release], platform: Platform, app: AppId) -> Vec<Version> {
-    let mut versions: Vec<_> = channel_releases(releases, app)
-        .filter(|(release, version)| {
-            let name = platform.asset(app, &release.tag_name, version);
-            release
-                .assets
-                .iter()
-                .any(|asset| asset.name == name && usable_asset(asset).is_some())
-        })
-        .map(|(_, version)| version)
+    let mut versions: Vec<_> = verified_releases(releases, platform, app)
+        .map(|(_, version, _, _)| version)
         .collect();
     versions.sort_unstable_by(|a, b| b.cmp_precedence(a));
     versions
@@ -140,12 +146,13 @@ fn release_choices(releases: &[Release], platform: Platform, app: AppId) -> Vec<
 
 fn select_release<'a>(
     releases: &'a [Release],
+    platform: Platform,
     app: AppId,
     selected: Option<&Version>,
-) -> Option<(&'a Release, Version)> {
-    channel_releases(releases, app)
-        .filter(|(_, version)| selected.is_none_or(|selected| selected == version))
-        .max_by(|(_, a), (_, b)| a.cmp_precedence(b))
+) -> Option<(&'a Release, Version, &'a Asset, &'a str)> {
+    verified_releases(releases, platform, app)
+        .filter(|(_, version, _, _)| selected.is_none_or(|selected| selected == version))
+        .max_by(|(_, a, _, _), (_, b, _, _)| a.cmp_precedence(b))
 }
 
 fn app_dir(app: AppSpec) -> Option<PathBuf> {
@@ -238,8 +245,15 @@ pub fn install(
     progress(Progress::Checking);
     let client = client();
     let releases = fetch_releases(&client, app.repository)?;
-    let (release, version) = select_release(&releases, app.id, selected)
-        .ok_or_else(|| io::Error::other("That release is no longer available."))?;
+    let (release, version, asset, expected) = select_release(&releases, platform, app.id, selected)
+        .ok_or_else(|| {
+            io::Error::other(match selected {
+                Some(version) => {
+                    format!("No verified package for {version} is available on this platform.")
+                }
+                None => "No verified package is available for this platform.".into(),
+            })
+        })?;
     fs::create_dir_all(&root)?;
     let lock = OpenOptions::new()
         .create(true)
@@ -267,28 +281,13 @@ pub fn install(
         (dest, entry, path)
     };
 
-    let name = platform.asset(app.id, &release.tag_name, &version);
-    let asset = release
-        .assets
-        .iter()
-        .find(|asset| asset.name == name)
-        .ok_or_else(|| {
-            io::Error::other(format!(
-                "The {} package is still unavailable. Try again later.",
-                release.tag_name
-            ))
-        })?;
-    let expected = usable_asset(asset).ok_or_else(|| {
-        io::Error::other("The release download has no valid size or SHA-256 digest.")
-    })?;
-
     let work = tempfile::TempDir::new_in(&root)?;
-    let archive = work.path().join(&name);
+    let archive = work.path().join(&asset.name);
     download(
         &client,
         app.repository,
         &release.tag_name,
-        (&name, asset.size, expected),
+        (&asset.name, asset.size, expected),
         &mut File::create_new(&archive)?,
         &mut progress,
     )?;
@@ -515,26 +514,19 @@ mod tests {
         ]"#,
         )
         .unwrap();
+        let latest_tag = |releases: &[Release], app| {
+            channel_releases(releases, app)
+                .max_by(|(_, a), (_, b)| a.cmp_precedence(b))
+                .map(|(release, _)| release.tag_name.clone())
+        };
+        assert_eq!(latest_tag(&releases, AppId::Brush), Some("v5.0.0".into()));
         assert_eq!(
-            select_release(&releases, AppId::Brush, None)
-                .unwrap()
-                .0
-                .tag_name,
-            "v5.0.0"
+            latest_tag(&releases, AppId::BrushBeta),
+            Some("v6.0.0-beta.9".into())
         );
         assert_eq!(
-            select_release(&releases, AppId::BrushBeta, None)
-                .unwrap()
-                .0
-                .tag_name,
-            "v6.0.0-beta.9"
-        );
-        assert_eq!(
-            select_release(&releases[1..2], AppId::Character, None)
-                .unwrap()
-                .0
-                .tag_name,
-            "v6.0.0-beta.2"
+            latest_tag(&releases[1..2], AppId::Character),
+            Some("v6.0.0-beta.2".into())
         );
     }
 
@@ -565,6 +557,12 @@ mod tests {
         };
         let digest = Some(format!("sha256:{}", "e".repeat(64)));
         let releases = [
+            Release {
+                tag_name: "v4.4.0".into(),
+                draft: false,
+                prerelease: false,
+                assets: Vec::new(),
+            },
             make("4.3.0", false, "windows-x86_64-setup.exe", digest.clone()),
             make("4.2.0", false, "linux-x86_64.tar.gz", digest.clone()),
             make("4.1.0", false, "linux-x86_64.tar.gz", digest.clone()),
@@ -576,8 +574,17 @@ mod tests {
             versions.iter().map(Version::to_string).collect::<Vec<_>>(),
             ["4.2.0", "4.1.0"]
         );
-        let (release, _) = select_release(&releases, AppId::Brush, Some(&versions[1])).unwrap();
-        assert_eq!(release.tag_name, "v4.1.0");
+        let select = |selected: Option<&Version>| {
+            select_release(&releases, Platform::Linux, AppId::Brush, selected)
+        };
+        let (release, version, _, _) = select(None).unwrap();
+        assert_eq!(
+            (release.tag_name.as_str(), version),
+            ("v4.2.0", versions[0].clone())
+        );
+        assert_eq!(select(Some(&versions[1])).unwrap().0.tag_name, "v4.1.0");
+        assert!(select(Some(&Version::new(4, 4, 0))).is_none());
+        assert!(select(Some(&Version::new(4, 0, 0))).is_none());
     }
 
     #[cfg(target_os = "linux")]

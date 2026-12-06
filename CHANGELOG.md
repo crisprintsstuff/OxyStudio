@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Show all three apps in one library with installed versions, launch and install actions, and progress on the app being installed.
+- Check the stable, beta, and Character release channels together. Update directly when a newer verified package is available.
+- Use the newest verified platform package when a newer release tag is still waiting for downloads.
+
 ## 0.0.2
 
 - Offer opt-in daily checks and verified downloads for OxyStudio updates.
