@@ -3,6 +3,7 @@
 mod catalog;
 mod install;
 mod launcher_updates;
+mod recent;
 mod releases;
 mod studio_ui;
 
@@ -10,7 +11,11 @@ use catalog::{APPS, AppId, AppSpec, LibraryTab};
 use eframe::egui;
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::PathBuf, sync::mpsc};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::mpsc,
+};
 
 const SETTINGS_KEY: &str = "app_locations";
 
@@ -85,6 +90,7 @@ struct Studio {
     preferences: Preferences,
     library_tab: LibraryTab,
     locations: BTreeMap<AppId, Location>,
+    recent: recent::Library,
     editor: Option<PathEditor>,
     install_job: Option<InstallJob>,
     releases: releases::Library,
@@ -103,6 +109,7 @@ impl Studio {
                 .unwrap_or_default(),
             library_tab: LibraryTab::default(),
             locations: BTreeMap::new(),
+            recent: recent::Library::default(),
             editor: None,
             install_job: None,
             releases: releases::Library::default(),
@@ -153,21 +160,40 @@ impl Studio {
                 self.release_picker = Some(app.id);
             }
             AppAction::Launch => {
-                let Location::Ready { path, .. } = &self.locations[&app.id] else {
-                    return;
-                };
-                self.status = match catalog::launch(path) {
-                    Ok(mut child) => {
-                        std::thread::spawn(move || child.wait());
-                        format!("Opened {}.", app.name)
-                    }
-                    Err(error) => {
-                        self.rescan();
-                        format!("Could not open {}. {error}", app.name)
-                    }
-                };
+                self.launch(app, None);
             }
         }
+    }
+
+    fn refresh_recent(&mut self, ctx: &egui::Context) {
+        let character = match &self.locations[&AppId::Character] {
+            Location::Ready { path, .. } => Some(path.clone()),
+            _ => None,
+        };
+        self.recent.refresh(character, ctx);
+    }
+
+    fn launch(&mut self, app: &AppSpec, file: Option<&Path>) {
+        let Location::Ready { path, .. } = &self.locations[&app.id] else {
+            return;
+        };
+        if let Some(file) = file
+            && !recent::is_file(file)
+        {
+            self.status = format!("File is unavailable: {}", file.display());
+            return;
+        }
+        let arguments = file.map_or_else(Vec::new, |file| recent::arguments(app.id, file));
+        self.status = match catalog::launch(path, &arguments) {
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+                format!("Opened {}.", app.name)
+            }
+            Err(error) => {
+                self.rescan();
+                format!("Could not open {}. {error}", app.name)
+            }
+        };
     }
 
     fn start_install(&mut self, app: AppSpec, version: Option<Version>, ctx: &egui::Context) {
@@ -313,6 +339,7 @@ impl eframe::App for Studio {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_install();
         self.releases.poll();
+        self.recent.poll();
         self.launcher_updater
             .tick(&mut self.preferences.launcher_updates, ui.ctx());
         self.show_launcher(ui);

@@ -28,6 +28,12 @@ Use **Check updates** to check the entire library. When an installed version is 
 
 Managed apps live under `OxyStudio/Apps` in your local user data directory. After a successful upgrade OxyStudio removes older managed versions for that app. It preserves newer copies when you choose an earlier Linux release. Windows setup manages its own install directory. OxyCharacter uses its normal user data directory across managed updates.
 
+## Reopen recent files
+
+Select **Recent** to see the local file history from OxyBrush, OxyBrush Beta, and OxyCharacter. Each group preserves that app's order. Click **Open** to launch the file with the app or Brush channel that recorded it. **Refresh** rereads the histories, and Studio shows when a file is unavailable or its app needs to be located.
+
+Compatible versions of OxyConvert also list opened scripts and saved packages. Studio reads app histories locally.
+
 ## Update OxyStudio
 
 Open **Launcher updates…** to check for a new OxyStudio release. Automatic checks are off by default. Choose daily notifications or download updates automatically. OxyStudio verifies the download and waits for you to open it. Windows uses setup, macOS uses the disk image, and Linux opens the folder with the verified tarball. Update a Flatpak copy through Flatpak.

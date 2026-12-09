@@ -71,6 +71,9 @@ impl Studio {
                 }
                 if ui.button("Rescan locations").clicked() {
                     self.rescan();
+                    if self.library_tab == LibraryTab::Recent {
+                        self.refresh_recent(ui.ctx());
+                    }
                     self.status = "Checked app and tool locations.".into();
                 }
                 let launcher = if self.launcher_updater.offered() {
@@ -101,10 +104,24 @@ impl Studio {
                             ui.spacing_mut().button_padding = egui::vec2(12.0, 4.0);
                             ui.selectable_value(&mut self.library_tab, LibraryTab::Apps, "Apps");
                             ui.selectable_value(&mut self.library_tab, LibraryTab::Tools, "Tools");
+                            if ui
+                                .selectable_value(
+                                    &mut self.library_tab,
+                                    LibraryTab::Recent,
+                                    "Recent",
+                                )
+                                .changed()
+                            {
+                                self.refresh_recent(ui.ctx());
+                            }
                         });
                     });
                 ui.add_space(8.0);
                 let tab = self.library_tab;
+                if tab == LibraryTab::Recent {
+                    self.show_recent(ui);
+                    return;
+                }
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     let installing = self.install_job.as_ref().map(|job| job.app.id);
                     for app in APPS.iter().filter(|app| app.tab == tab) {
@@ -132,6 +149,94 @@ impl Studio {
                     }
                 });
             });
+    }
+
+    fn show_recent(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!self.recent.checking(), egui::Button::new("Refresh"))
+                .clicked()
+            {
+                self.refresh_recent(ui.ctx());
+            }
+            if self.recent.checking() {
+                ui.spinner();
+            }
+        });
+        ui.add_space(6.0);
+        if self.recent.entries.values().all(Vec::is_empty) {
+            if !self.recent.checking() {
+                ui.label("Open or save a file in an Oxy app to see it here.");
+            }
+            return;
+        }
+        let mut chosen = None;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for app in &APPS {
+                let Some(files) = self
+                    .recent
+                    .entries
+                    .get(&app.id)
+                    .filter(|files| !files.is_empty())
+                else {
+                    continue;
+                };
+                ui.strong(app.name);
+                let installed = matches!(self.locations[&app.id], Location::Ready { .. });
+                for file in files {
+                    let size = egui::vec2(ui.available_width(), 38.0);
+                    ui.allocate_ui_with_layout(
+                        size,
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            let (label, hint) = if !file.available {
+                                (
+                                    "File unavailable",
+                                    "The file may have moved or been deleted",
+                                )
+                            } else if !installed {
+                                ("App unavailable", "Install or locate the app first")
+                            } else {
+                                ("Open", "Open in this app")
+                            };
+                            if ui
+                                .add_enabled(installed && file.available, egui::Button::new(label))
+                                .on_hover_text(hint)
+                                .on_disabled_hover_text(hint)
+                                .clicked()
+                            {
+                                chosen = Some((*app, file.path.clone()));
+                            }
+                            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                                let name = file
+                                    .path
+                                    .file_name()
+                                    .unwrap_or(file.path.as_os_str())
+                                    .to_string_lossy();
+                                let folder = file
+                                    .path
+                                    .parent()
+                                    .unwrap_or(&file.path)
+                                    .display()
+                                    .to_string();
+                                let full_path = file.path.display().to_string();
+                                ui.add(egui::Label::new(name).truncate())
+                                    .on_hover_text(&full_path);
+                                ui.add(
+                                    egui::Label::new(RichText::new(folder).color(MUTED).small())
+                                        .truncate(),
+                                )
+                                .on_hover_text(full_path);
+                            });
+                        },
+                    );
+                }
+                ui.add_space(8.0);
+            }
+        });
+        if let Some((app, file)) = chosen {
+            self.launch(&app, Some(&file));
+        }
     }
 }
 
