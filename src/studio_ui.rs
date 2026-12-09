@@ -1,6 +1,6 @@
 //! Library view and desktop chrome.
 
-use crate::{APPS, AppAction, AppSpec, Location, Studio, install, releases};
+use crate::{APPS, AppAction, AppSpec, LibraryTab, Location, Studio, install, releases};
 use eframe::egui::{self, Color32, RichText, Stroke};
 use semver::Version;
 
@@ -57,9 +57,9 @@ impl Studio {
                     .add_enabled(
                         install::supported() && !checking,
                         egui::Button::new(if checking {
-                            "Checking apps…"
+                            "Checking updates…"
                         } else {
-                            "Check app updates"
+                            "Check updates"
                         }),
                     )
                     .clicked()
@@ -69,9 +69,9 @@ impl Studio {
                         self.releases.check(app, ui.ctx());
                     }
                 }
-                if ui.button("Rescan apps").clicked() {
+                if ui.button("Rescan locations").clicked() {
                     self.rescan();
-                    self.status = "Checked app locations.".into();
+                    self.status = "Checked app and tool locations.".into();
                 }
                 let launcher = if self.launcher_updater.offered() {
                     "OxyStudio update available"
@@ -92,11 +92,22 @@ impl Studio {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BACKGROUND).inner_margin(16))
             .show(ui, |ui| {
+                egui::Frame::new()
+                    .fill(PANEL)
+                    .corner_radius(8)
+                    .inner_margin(4)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().button_padding = egui::vec2(12.0, 4.0);
+                            ui.selectable_value(&mut self.library_tab, LibraryTab::Apps, "Apps");
+                            ui.selectable_value(&mut self.library_tab, LibraryTab::Tools, "Tools");
+                        });
+                    });
+                ui.add_space(8.0);
+                let tab = self.library_tab;
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.heading("Applications");
-                    ui.add_space(8.0);
                     let installing = self.install_job.as_ref().map(|job| job.app.id);
-                    for app in &APPS {
+                    for app in APPS.iter().filter(|app| app.tab == tab) {
                         let progress = self
                             .install_job
                             .as_ref()
