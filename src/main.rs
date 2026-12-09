@@ -6,7 +6,7 @@ mod launcher_updates;
 mod releases;
 mod studio_ui;
 
-use catalog::{APPS, AppId, AppSpec};
+use catalog::{APPS, AppId, AppSpec, LibraryTab};
 use eframe::egui;
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -83,6 +83,7 @@ struct InstallJob {
 
 struct Studio {
     preferences: Preferences,
+    library_tab: LibraryTab,
     locations: BTreeMap<AppId, Location>,
     editor: Option<PathEditor>,
     install_job: Option<InstallJob>,
@@ -100,6 +101,7 @@ impl Studio {
                 .storage
                 .and_then(|storage| eframe::get_value(storage, SETTINGS_KEY))
                 .unwrap_or_default(),
+            library_tab: LibraryTab::default(),
             locations: BTreeMap::new(),
             editor: None,
             install_job: None,

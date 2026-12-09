@@ -11,11 +11,20 @@ pub enum AppId {
     Brush,
     BrushBeta,
     Character,
+    Convert,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum LibraryTab {
+    #[default]
+    Apps,
+    Tools,
 }
 
 #[derive(Clone, Copy)]
 pub struct AppSpec {
     pub id: AppId,
+    pub tab: LibraryTab,
     pub name: &'static str,
     pub description: &'static str,
     pub mark: &'static str,
@@ -23,9 +32,10 @@ pub struct AppSpec {
     pub repository: &'static str,
 }
 
-pub const APPS: [AppSpec; 3] = [
+pub const APPS: [AppSpec; 4] = [
     AppSpec {
         id: AppId::Brush,
+        tab: LibraryTab::Apps,
         name: "OxyBrush",
         description: "Sculpting and painting",
         mark: "OB",
@@ -34,6 +44,7 @@ pub const APPS: [AppSpec; 3] = [
     },
     AppSpec {
         id: AppId::BrushBeta,
+        tab: LibraryTab::Apps,
         name: "OxyBrush Beta",
         description: "Preview sculpting and painting tools",
         mark: "β",
@@ -42,11 +53,21 @@ pub const APPS: [AppSpec; 3] = [
     },
     AppSpec {
         id: AppId::Character,
+        tab: LibraryTab::Apps,
         name: "OxyCharacter",
         description: "Character creation, posing, and clothing",
         mark: "OC",
         accent: [128, 205, 183],
         repository: "OxyCharacter",
+    },
+    AppSpec {
+        id: AppId::Convert,
+        tab: LibraryTab::Tools,
+        name: "OxyConvert",
+        description: "Convert scripts and plugins into OxyBrush add-ons",
+        mark: "CV",
+        accent: [129, 180, 229],
+        repository: "OxyConvert",
     },
 ];
 
@@ -153,7 +174,7 @@ fn bundle_executable(path: &Path) -> Option<PathBuf> {
 
 #[cfg(target_os = "macos")]
 fn matches_channel(path: &Path, id: AppId) -> bool {
-    if id == AppId::Character {
+    if matches!(id, AppId::Character | AppId::Convert) {
         return true;
     }
     bundle_info(path)
@@ -174,6 +195,7 @@ fn linux_command(id: AppId) -> &'static str {
         AppId::Brush => "oxybrush-stable",
         AppId::BrushBeta => "oxybrush-beta",
         AppId::Character => "oxycharacter",
+        AppId::Convert => "oxyconvert",
     }
 }
 
@@ -183,6 +205,7 @@ pub(crate) fn windows_executable(id: AppId) -> &'static str {
         AppId::Brush => "oxybrush.exe",
         AppId::BrushBeta => "oxybrush-beta.exe",
         AppId::Character => "oxycharacter.exe",
+        AppId::Convert => "oxyconvert.exe",
     }
 }
 
@@ -190,25 +213,39 @@ pub(crate) fn windows_executable(id: AppId) -> &'static str {
 fn windows_registrations(id: AppId) -> impl Iterator<Item = (PathBuf, String)> {
     use winreg::{
         RegKey,
-        enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY},
+        enums::{
+            HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
+        },
     };
 
-    // These are the fixed AppIds of the three official Inno Setup packages.
-    let app_id = match id {
-        AppId::Brush => "{66DE57B5-04C1-4FDB-93CD-ED8EAEA50F14}",
-        AppId::BrushBeta => "{D90749BA-5889-4C51-BAB3-B61DBBDDEA90}",
-        AppId::Character => "{B3AF2E3F-0BC7-438B-994C-8F84C7FAE68E}",
+    let uninstall_key = match id {
+        AppId::Brush => "{66DE57B5-04C1-4FDB-93CD-ED8EAEA50F14}_is1",
+        AppId::BrushBeta => "{D90749BA-5889-4C51-BAB3-B61DBBDDEA90}_is1",
+        AppId::Character => "{B3AF2E3F-0BC7-438B-994C-8F84C7FAE68E}_is1",
+        AppId::Convert => "OxyConvert",
     };
-    let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{app_id}_is1");
+    let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{uninstall_key}");
     [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
         .into_iter()
-        .filter_map(move |hive| {
+        .flat_map(move |hive| {
+            [KEY_WOW64_64KEY, KEY_WOW64_32KEY]
+                .into_iter()
+                .take(if id == AppId::Convert { 2 } else { 1 })
+                .map(move |view| (hive, view))
+        })
+        .filter_map(move |(hive, view)| {
             RegKey::predef(hive)
-                .open_subkey_with_flags(&key, KEY_READ | KEY_WOW64_64KEY)
+                .open_subkey_with_flags(&key, KEY_READ | view)
                 .ok()
         })
         .filter_map(move |key| {
-            let folder: std::ffi::OsString = key.get_value("InstallLocation").ok()?;
+            let folder: std::ffi::OsString = if id == AppId::Convert {
+                // The NSIS installer records a quoted per-user location.
+                let location: String = key.get_value("InstallLocation").ok()?;
+                location.trim_matches('"').into()
+            } else {
+                key.get_value("InstallLocation").ok()?
+            };
             let executable = PathBuf::from(folder).join(windows_executable(id));
             let display: String = key.get_value("DisplayVersion").unwrap_or_default();
             usable_path(&executable).then_some((executable, display))
@@ -282,6 +319,7 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
                 &["LOCALAPPDATA", "ProgramW6432", "ProgramFiles"],
                 "OxyCharacter/oxycharacter.exe",
             ),
+            AppId::Convert => (&["LOCALAPPDATA"], "Programs/OxyConvert/oxyconvert.exe"),
         };
         folders
             .iter()
@@ -299,6 +337,7 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
             AppId::Brush => &["OxyBrush.app"],
             AppId::BrushBeta => &["OxyBrush Beta.app", "OxyBrush.app"],
             AppId::Character => &["OxyCharacter.app"],
+            AppId::Convert => &["OxyConvert.app"],
         };
         applications
             .into_iter()
@@ -357,6 +396,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn library_tabs_separate_creative_apps_from_the_converter() {
+        let products = |tab| {
+            APPS.iter()
+                .filter(|app| app.tab == tab)
+                .map(|app| app.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            products(LibraryTab::Apps),
+            [AppId::Brush, AppId::BrushBeta, AppId::Character]
+        );
+        assert_eq!(products(LibraryTab::Tools), [AppId::Convert]);
+    }
+
+    #[test]
     fn paths_must_be_absolute_and_point_to_an_app() {
         assert!(!usable_path(Path::new("oxybrush")));
         assert!(!usable_path(&env::temp_dir()));
@@ -369,5 +423,6 @@ mod tests {
         assert_eq!(linux_command(AppId::Brush), "oxybrush-stable");
         assert_eq!(linux_command(AppId::BrushBeta), "oxybrush-beta");
         assert_eq!(linux_command(AppId::Character), "oxycharacter");
+        assert_eq!(linux_command(AppId::Convert), "oxyconvert");
     }
 }

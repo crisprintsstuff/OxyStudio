@@ -56,11 +56,10 @@ impl Platform {
     }
 
     fn asset(self, app: AppId, tag: &str, version: &Version) -> String {
-        let character = app == AppId::Character;
-        let version = if character {
-            format!("OxyCharacter-{tag}")
-        } else {
-            format!("OxyBrush-{version}")
+        let version = match app {
+            AppId::Character => format!("OxyCharacter-{tag}"),
+            AppId::Convert => format!("OxyConvert-{version}"),
+            AppId::Brush | AppId::BrushBeta => format!("OxyBrush-{version}"),
         };
         let suffix = match self {
             Self::Linux => "linux-x86_64.tar.gz",
@@ -71,13 +70,16 @@ impl Platform {
     }
 
     fn entry(self, app: AppId) -> &'static str {
-        match (self, app == AppId::Character) {
-            (Self::Linux, true) => "oxycharacter",
-            (Self::Linux, false) => "oxybrush",
-            (Self::Windows, true) => "oxycharacter.exe",
-            (Self::Windows, false) => "oxybrush.exe",
-            (Self::Mac, true) => "OxyCharacter.app",
-            (Self::Mac, false) => "OxyBrush.app",
+        match (self, app) {
+            (Self::Linux, AppId::Character) => "oxycharacter",
+            (Self::Linux, AppId::Convert) => "oxyconvert",
+            (Self::Linux, _) => "oxybrush",
+            (Self::Windows, AppId::Character) => "oxycharacter.exe",
+            (Self::Windows, AppId::Convert) => "oxyconvert.exe",
+            (Self::Windows, _) => "oxybrush.exe",
+            (Self::Mac, AppId::Character) => "OxyCharacter.app",
+            (Self::Mac, AppId::Convert) => "OxyConvert.app",
+            (Self::Mac, _) => "OxyBrush.app",
         }
     }
 }
@@ -102,7 +104,7 @@ fn channel_releases(releases: &[Release], app: AppId) -> impl Iterator<Item = (&
         .iter()
         .filter(|release| !release.draft)
         .filter(move |release| match app {
-            AppId::Brush => !release.prerelease,
+            AppId::Brush | AppId::Convert => !release.prerelease,
             AppId::BrushBeta => release.prerelease,
             AppId::Character => true,
         })
@@ -295,12 +297,15 @@ pub fn install(
     #[cfg(windows)]
     let path = {
         progress(Progress::Setup);
-        let status = std::process::Command::new(&archive)
-            .arg("/NORESTART")
-            .status()?;
-        match status.code() {
-            Some(0) => {}
-            Some(2 | 5) => return Ok(None),
+        let mut setup = std::process::Command::new(&archive);
+        if app.id != AppId::Convert {
+            setup.arg("/NORESTART");
+        }
+        let status = setup.status()?;
+        match (app.id, status.code()) {
+            (_, Some(0)) => {}
+            (AppId::Convert, Some(1)) => return Ok(None),
+            (AppId::Brush | AppId::BrushBeta | AppId::Character, Some(2 | 5)) => return Ok(None),
             _ => {
                 return Err(
                     io::Error::other(format!("Windows setup exited with {status}.")).into(),
@@ -520,6 +525,7 @@ mod tests {
                 .map(|(release, _)| release.tag_name.clone())
         };
         assert_eq!(latest_tag(&releases, AppId::Brush), Some("v5.0.0".into()));
+        assert_eq!(latest_tag(&releases, AppId::Convert), Some("v5.0.0".into()));
         assert_eq!(
             latest_tag(&releases, AppId::BrushBeta),
             Some("v6.0.0-beta.9".into())
@@ -541,6 +547,31 @@ mod tests {
             Platform::Mac.asset(AppId::BrushBeta, "v0.0.1-alpha", &version),
             "OxyBrush-0.0.1-alpha-macos-universal.dmg"
         );
+    }
+
+    #[test]
+    fn converter_packages_match_the_official_platform_layouts() {
+        let version = Version::new(0, 2, 0);
+        for (platform, name, entry) in [
+            (
+                Platform::Windows,
+                "OxyConvert-0.2.0-windows-x86_64-setup.exe",
+                "oxyconvert.exe",
+            ),
+            (
+                Platform::Linux,
+                "OxyConvert-0.2.0-linux-x86_64.tar.gz",
+                "oxyconvert",
+            ),
+            (
+                Platform::Mac,
+                "OxyConvert-0.2.0-macos-universal.dmg",
+                "OxyConvert.app",
+            ),
+        ] {
+            assert_eq!(platform.asset(AppId::Convert, "v0.2.0", &version), name);
+            assert_eq!(platform.entry(AppId::Convert), entry);
+        }
     }
 
     #[test]

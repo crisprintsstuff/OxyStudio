@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Separate OxyBrush, OxyBrush Beta, and OxyCharacter into the Apps tab and add OxyConvert to Tools.
+- Discover, install, launch, and update OxyConvert using its official stable releases.
+
 ## 0.0.3
 
 - Show all three apps in one library with installed versions, launch and install actions, and progress on the app being installed.
