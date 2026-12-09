@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::{
-    env, io,
+    env,
+    ffi::OsStr,
+    io,
     path::{Path, PathBuf},
     process::{Child, Command},
 };
@@ -19,6 +21,7 @@ pub enum LibraryTab {
     #[default]
     Apps,
     Tools,
+    Recent,
 }
 
 #[derive(Clone, Copy)]
@@ -112,7 +115,7 @@ fn executable_file(path: &Path) -> bool {
     }
 }
 
-pub fn launch(path: &Path) -> io::Result<Child> {
+pub fn launch(path: &Path, arguments: &[&OsStr]) -> io::Result<Child> {
     if !usable_path(path) {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -121,23 +124,26 @@ pub fn launch(path: &Path) -> io::Result<Child> {
     }
     #[cfg(target_os = "linux")]
     if is_flatpak() {
-        return host_shell(r#"cd "$1" && exec "$2""#)
+        return host_shell(r#"cd "$1" || exit; app=$2; shift 2; exec "$app" "$@""#)
             .arg(path.parent().unwrap_or(Path::new("/")))
             .arg(path)
+            .args(arguments)
             .spawn();
     }
     #[cfg(target_os = "macos")]
     if is_bundle(path) {
-        return Command::new("/usr/bin/open")
-            .args(["-n", "-a"])
-            .arg(path)
-            .spawn();
+        let mut open = Command::new("/usr/bin/open");
+        open.args(["-n", "-a"]).arg(path);
+        if !arguments.is_empty() {
+            open.arg("--args").args(arguments);
+        }
+        return open.spawn();
     }
     let mut command = Command::new(path);
     if let Some(folder) = path.parent() {
         command.current_dir(folder);
     }
-    command.spawn()
+    command.args(arguments).spawn()
 }
 
 pub fn is_flatpak() -> bool {
