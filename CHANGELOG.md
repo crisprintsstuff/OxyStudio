@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.0.4
+
 - Reopen recent files from the Recent tab, grouped by the app and channel that last opened them.
 - Separate OxyBrush, OxyBrush Beta, and OxyCharacter into the Apps tab and add OxyConvert to Tools.
 - Discover, install, launch, and update OxyConvert using its official stable releases.
