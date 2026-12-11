@@ -151,8 +151,10 @@ jobs:
           path: packaging/flatpak
       - name: Install Flatpak tooling
         run: |
-          sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder appstream desktop-file-utils imagemagick
+          # These tools are all in Ubuntu. Skip unrelated runner feeds.
+          ubuntu_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${ubuntu_sources[@]}" update
+          sudo apt-get "${ubuntu_sources[@]}" install -y flatpak flatpak-builder appstream desktop-file-utils imagemagick
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - name: Build bundle
         run: |

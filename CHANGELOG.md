@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.0.7
+
 - Add OxyPixel to Apps with verified installation, launch, and updates. Its packages include the OxyPack sprite atlas tool.
 
 ## 0.0.6
