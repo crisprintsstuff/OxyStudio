@@ -61,6 +61,7 @@ impl Platform {
             AppId::Designer => format!("OxyDesigner-{tag}"),
             AppId::Convert => format!("OxyConvert-{version}"),
             AppId::Inspect => format!("OxyInspect-{version}"),
+            AppId::Layer => format!("OxyLayer-{version}"),
             AppId::Pixel => {
                 return match self {
                     Self::Linux => format!("oxypixel-{version}-linux-x86_64.tar.gz"),
@@ -83,18 +84,21 @@ impl Platform {
             (Self::Linux, AppId::Character) => "oxycharacter",
             (Self::Linux, AppId::Designer) => "oxydesigner",
             (Self::Linux, AppId::Pixel) => "oxypixel",
+            (Self::Linux, AppId::Layer) => "oxylayer",
             (Self::Linux, AppId::Convert) => "oxyconvert",
             (Self::Linux, AppId::Inspect) => "oxyinspect",
             (Self::Linux, _) => "oxybrush",
             (Self::Windows, AppId::Character) => "oxycharacter.exe",
             (Self::Windows, AppId::Designer) => "oxydesigner.exe",
             (Self::Windows, AppId::Pixel) => "oxypixel.exe",
+            (Self::Windows, AppId::Layer) => "OxyLayer.exe",
             (Self::Windows, AppId::Convert) => "oxyconvert.exe",
             (Self::Windows, AppId::Inspect) => "oxyinspect.exe",
             (Self::Windows, _) => "oxybrush.exe",
             (Self::Mac, AppId::Character) => "OxyCharacter.app",
             (Self::Mac, AppId::Designer) => "OxyDesigner.app",
             (Self::Mac, AppId::Pixel) => "OxyPixel.app",
+            (Self::Mac, AppId::Layer) => "OxyLayer.app",
             (Self::Mac, AppId::Convert) => "OxyConvert.app",
             (Self::Mac, AppId::Inspect) => "OxyInspect.app",
             (Self::Mac, _) => "OxyBrush.app",
@@ -122,9 +126,12 @@ fn channel_releases(releases: &[Release], app: AppId) -> impl Iterator<Item = (&
         .iter()
         .filter(|release| !release.draft)
         .filter(move |release| match app {
-            AppId::Brush | AppId::Convert | AppId::Inspect | AppId::Designer | AppId::Pixel => {
-                !release.prerelease
-            }
+            AppId::Brush
+            | AppId::Convert
+            | AppId::Inspect
+            | AppId::Designer
+            | AppId::Pixel
+            | AppId::Layer => !release.prerelease,
             AppId::BrushBeta => release.prerelease,
             AppId::Character => true,
         })
@@ -330,7 +337,8 @@ pub fn install(
                 | AppId::BrushBeta
                 | AppId::Character
                 | AppId::Designer
-                | AppId::Inspect,
+                | AppId::Inspect
+                | AppId::Layer,
                 Some(2 | 5),
             ) => {
                 return Ok(None);
@@ -580,6 +588,26 @@ mod tests {
             Platform::Mac.asset(AppId::BrushBeta, "v0.0.1-alpha", &version),
             "OxyBrush-0.0.1-alpha-macos-universal.dmg"
         );
+    }
+
+    #[test]
+    fn layer_packages_match_the_suite_release() {
+        let version = Version::new(0, 1, 1);
+        for (platform, suffix, entry) in [
+            (Platform::Linux, "linux-x86_64.tar.gz", "oxylayer"),
+            (
+                Platform::Windows,
+                "windows-x86_64-setup.exe",
+                "OxyLayer.exe",
+            ),
+            (Platform::Mac, "macos-universal.dmg", "OxyLayer.app"),
+        ] {
+            assert_eq!(
+                platform.asset(AppId::Layer, "v0.1.1", &version),
+                format!("OxyLayer-0.1.1-{suffix}")
+            );
+            assert_eq!(platform.entry(AppId::Layer), entry);
+        }
     }
 
     #[test]

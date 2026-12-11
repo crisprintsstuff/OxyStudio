@@ -127,7 +127,7 @@ fn history_paths(app: AppId, character: Option<&Path>) -> Vec<PathBuf> {
             };
             (root, Path::new(folder).join("recent.json"))
         }
-        AppId::Inspect | AppId::Designer | AppId::Pixel => return Vec::new(),
+        AppId::Inspect | AppId::Designer | AppId::Pixel | AppId::Layer => return Vec::new(),
         AppId::Convert => (
             dirs::data_local_dir(),
             PathBuf::from("OxyConvert/recent.json"),
@@ -146,7 +146,7 @@ fn history_paths(app: AppId, character: Option<&Path>) -> Vec<PathBuf> {
                 ".local/share",
                 Some(".var/app/io.github.crisprintsstuff.OxyCharacter/data"),
             ),
-            AppId::Convert | AppId::Inspect | AppId::Designer | AppId::Pixel => {
+            AppId::Convert | AppId::Inspect | AppId::Designer | AppId::Pixel | AppId::Layer => {
                 (".local/share", None)
             }
         };
@@ -201,7 +201,7 @@ fn supported(app: AppId, path: &Path) -> bool {
             "oxb", "obj", "stl", "ply", "gltf", "glb", "fbx", "ztl", "zbr", "goz",
         ],
         AppId::Character => &["oxyc", "ccavatar"],
-        AppId::Inspect | AppId::Designer | AppId::Pixel => &[],
+        AppId::Inspect | AppId::Designer | AppId::Pixel | AppId::Layer => &[],
         AppId::Convert => &["txt", "zsc", "py", "js", "json", "oxyaddon", "zip"],
     };
     path.is_absolute()
@@ -221,7 +221,7 @@ fn parse(app: AppId, bytes: &[u8]) -> Vec<PathBuf> {
             .filter(|(key, _)| key.trim() == "recent")
             .map(|(_, path)| PathBuf::from(path.trim()))
             .collect(),
-        AppId::Inspect | AppId::Designer | AppId::Pixel => Vec::new(),
+        AppId::Inspect | AppId::Designer | AppId::Pixel | AppId::Layer => Vec::new(),
         AppId::Character | AppId::Convert => {
             serde_json::from_slice::<Vec<PathBuf>>(bytes).unwrap_or_default()
         }
@@ -235,7 +235,12 @@ fn parse(app: AppId, bytes: &[u8]) -> Vec<PathBuf> {
 pub fn arguments(app: AppId, file: &Path) -> Vec<&OsStr> {
     let path = file.as_os_str();
     match app {
-        AppId::Brush | AppId::BrushBeta | AppId::Inspect | AppId::Designer | AppId::Pixel => {
+        AppId::Brush
+        | AppId::BrushBeta
+        | AppId::Inspect
+        | AppId::Designer
+        | AppId::Pixel
+        | AppId::Layer => {
             vec![path]
         }
         AppId::Character => vec![OsStr::new("--open"), path],
