@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Install, launch, and update OxyDesigner from the Apps tab using its verified official releases.
+
 ## 0.0.5
 
 - Add OxyInspect next to OxyConvert in Tools with local discovery and verified stable release support.

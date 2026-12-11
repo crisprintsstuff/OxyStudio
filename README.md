@@ -1,6 +1,6 @@
 # OxyStudio
 
-OxyStudio puts the Oxy suite in one desktop library. **Apps** contains OxyBrush, OxyBrush Beta, and OxyCharacter. **Tools** contains OxyConvert for packaging OxyBrush add-ons and OxyInspect for checking exported models and sprite sheets. See what’s installed, launch each product, and check for updates across both tabs. OxyBrush and OxyBrush Beta keep separate install locations so you can test them side by side.
+OxyStudio puts the Oxy suite in one desktop library. **Apps** contains OxyBrush, OxyBrush Beta, OxyCharacter, and OxyDesigner. **Tools** contains OxyConvert for packaging OxyBrush add-ons and OxyInspect for checking exported models and sprite sheets. See what’s installed, launch each product, and check for updates across both tabs. OxyBrush and OxyBrush Beta keep separate install locations so you can test them side by side.
 
 ![OxyStudio’s Apps tab showing OxyBrush, OxyBrush Beta, and OxyCharacter](docs/images/launcher.png)
 
@@ -18,7 +18,7 @@ The release includes `SHA256SUMS.txt` for all five downloads.
 
 ## Install and launch products
 
-Click **Install** beside a product in **Apps** or **Tools**. OxyStudio selects the newest available package for your platform from the product’s official GitHub repository and verifies its SHA-256 digest. OxyBrush, OxyConvert, and OxyInspect follow stable releases, OxyBrush Beta follows prereleases, and OxyCharacter includes alpha releases. A new tag becomes installable once its verified package is available. For OxyInspect, use **Locate…** to select a standalone build while official packages are pending.
+Click **Install** beside a product in **Apps** or **Tools**. OxyStudio selects the newest available package for your platform from the product’s official GitHub repository and verifies its SHA-256 digest. OxyBrush, OxyDesigner, OxyConvert, and OxyInspect follow stable releases, OxyBrush Beta follows prereleases, and OxyCharacter includes alpha releases. A new tag becomes installable once its verified package is available. For OxyInspect, use **Locate…** to select a standalone build while official packages are pending.
 
 - **Windows** opens the app’s official setup executable. Choose the install directory and any shortcut options in the wizard. OxyStudio detects the new location from the Windows installation record.
 - **macOS** installs the app from its universal DMG.

@@ -15,6 +15,7 @@ pub enum AppId {
     Character,
     Convert,
     Inspect,
+    Designer,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -36,7 +37,7 @@ pub struct AppSpec {
     pub repository: &'static str,
 }
 
-pub const APPS: [AppSpec; 5] = [
+pub const APPS: [AppSpec; 6] = [
     AppSpec {
         id: AppId::Brush,
         tab: LibraryTab::Apps,
@@ -63,6 +64,15 @@ pub const APPS: [AppSpec; 5] = [
         mark: "OC",
         accent: [128, 205, 183],
         repository: "OxyCharacter",
+    },
+    AppSpec {
+        id: AppId::Designer,
+        tab: LibraryTab::Apps,
+        name: "OxyDesigner",
+        description: "Garment patterns, sewing, and cloth simulation",
+        mark: "OD",
+        accent: [230, 171, 125],
+        repository: "OxyDesigner",
     },
     AppSpec {
         id: AppId::Convert,
@@ -211,6 +221,7 @@ fn linux_command(id: AppId) -> &'static str {
         AppId::Brush => "oxybrush-stable",
         AppId::BrushBeta => "oxybrush-beta",
         AppId::Character => "oxycharacter",
+        AppId::Designer => "oxydesigner",
         AppId::Convert => "oxyconvert",
         AppId::Inspect => "oxyinspect",
     }
@@ -222,6 +233,7 @@ pub(crate) fn windows_executable(id: AppId) -> &'static str {
         AppId::Brush => "oxybrush.exe",
         AppId::BrushBeta => "oxybrush-beta.exe",
         AppId::Character => "oxycharacter.exe",
+        AppId::Designer => "oxydesigner.exe",
         AppId::Convert => "oxyconvert.exe",
         AppId::Inspect => "oxyinspect.exe",
     }
@@ -240,6 +252,7 @@ fn windows_registrations(id: AppId) -> impl Iterator<Item = (PathBuf, String)> {
         AppId::Brush => "{66DE57B5-04C1-4FDB-93CD-ED8EAEA50F14}_is1",
         AppId::BrushBeta => "{D90749BA-5889-4C51-BAB3-B61DBBDDEA90}_is1",
         AppId::Character => "{B3AF2E3F-0BC7-438B-994C-8F84C7FAE68E}_is1",
+        AppId::Designer => "{10744E97-176A-4829-8CA2-420FAF4CFD17}_is1",
         AppId::Convert => "OxyConvert",
         AppId::Inspect => "{A12A179F-48BC-4F89-87A1-69041CCCDDB2}_is1",
     };
@@ -346,6 +359,7 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
                 &["LOCALAPPDATA", "ProgramW6432", "ProgramFiles"],
                 "OxyCharacter/oxycharacter.exe",
             ),
+            AppId::Designer => (&["LOCALAPPDATA"], "OxyDesigner/oxydesigner.exe"),
             AppId::Convert => (&["LOCALAPPDATA"], "Programs/OxyConvert/oxyconvert.exe"),
             AppId::Inspect => (
                 &["ProgramW6432", "ProgramFiles"],
@@ -368,6 +382,7 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
             AppId::Brush => &["OxyBrush.app"],
             AppId::BrushBeta => &["OxyBrush Beta.app", "OxyBrush.app"],
             AppId::Character => &["OxyCharacter.app"],
+            AppId::Designer => &["OxyDesigner.app"],
             AppId::Convert => &["OxyConvert.app"],
             AppId::Inspect => &["OxyInspect.app"],
         };
@@ -428,7 +443,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn library_tabs_list_inspect_next_to_convert() {
+    fn library_tabs_group_apps_and_tools() {
         let products = |tab| {
             APPS.iter()
                 .filter(|app| app.tab == tab)
@@ -437,7 +452,12 @@ mod tests {
         };
         assert_eq!(
             products(LibraryTab::Apps),
-            [AppId::Brush, AppId::BrushBeta, AppId::Character]
+            [
+                AppId::Brush,
+                AppId::BrushBeta,
+                AppId::Character,
+                AppId::Designer
+            ]
         );
         assert_eq!(
             products(LibraryTab::Tools),
@@ -458,6 +478,7 @@ mod tests {
         assert_eq!(linux_command(AppId::Brush), "oxybrush-stable");
         assert_eq!(linux_command(AppId::BrushBeta), "oxybrush-beta");
         assert_eq!(linux_command(AppId::Character), "oxycharacter");
+        assert_eq!(linux_command(AppId::Designer), "oxydesigner");
         assert_eq!(linux_command(AppId::Convert), "oxyconvert");
         assert_eq!(linux_command(AppId::Inspect), "oxyinspect");
     }
