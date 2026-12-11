@@ -16,6 +16,7 @@ pub enum AppId {
     Convert,
     Inspect,
     Designer,
+    Pixel,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -37,7 +38,7 @@ pub struct AppSpec {
     pub repository: &'static str,
 }
 
-pub const APPS: [AppSpec; 6] = [
+pub const APPS: [AppSpec; 7] = [
     AppSpec {
         id: AppId::Brush,
         tab: LibraryTab::Apps,
@@ -73,6 +74,15 @@ pub const APPS: [AppSpec; 6] = [
         mark: "OD",
         accent: [230, 171, 125],
         repository: "OxyDesigner",
+    },
+    AppSpec {
+        id: AppId::Pixel,
+        tab: LibraryTab::Apps,
+        name: "OxyPixel",
+        description: "Pixel art, animation, and sprite packing",
+        mark: "OP",
+        accent: [190, 166, 235],
+        repository: "oxypixel",
     },
     AppSpec {
         id: AppId::Convert,
@@ -222,6 +232,7 @@ fn linux_command(id: AppId) -> &'static str {
         AppId::BrushBeta => "oxybrush-beta",
         AppId::Character => "oxycharacter",
         AppId::Designer => "oxydesigner",
+        AppId::Pixel => "oxypixel",
         AppId::Convert => "oxyconvert",
         AppId::Inspect => "oxyinspect",
     }
@@ -234,6 +245,7 @@ pub(crate) fn windows_executable(id: AppId) -> &'static str {
         AppId::BrushBeta => "oxybrush-beta.exe",
         AppId::Character => "oxycharacter.exe",
         AppId::Designer => "oxydesigner.exe",
+        AppId::Pixel => "oxypixel.exe",
         AppId::Convert => "oxyconvert.exe",
         AppId::Inspect => "oxyinspect.exe",
     }
@@ -253,6 +265,7 @@ fn windows_registrations(id: AppId) -> impl Iterator<Item = (PathBuf, String)> {
         AppId::BrushBeta => "{D90749BA-5889-4C51-BAB3-B61DBBDDEA90}_is1",
         AppId::Character => "{B3AF2E3F-0BC7-438B-994C-8F84C7FAE68E}_is1",
         AppId::Designer => "{10744E97-176A-4829-8CA2-420FAF4CFD17}_is1",
+        AppId::Pixel => "OxyPixel",
         AppId::Convert => "OxyConvert",
         AppId::Inspect => "{A12A179F-48BC-4F89-87A1-69041CCCDDB2}_is1",
     };
@@ -262,7 +275,11 @@ fn windows_registrations(id: AppId) -> impl Iterator<Item = (PathBuf, String)> {
         .flat_map(move |hive| {
             [KEY_WOW64_64KEY, KEY_WOW64_32KEY]
                 .into_iter()
-                .take(if id == AppId::Convert { 2 } else { 1 })
+                .take(if matches!(id, AppId::Convert | AppId::Pixel) {
+                    2
+                } else {
+                    1
+                })
                 .map(move |view| (hive, view))
         })
         .filter_map(move |(hive, view)| {
@@ -360,6 +377,7 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
                 "OxyCharacter/oxycharacter.exe",
             ),
             AppId::Designer => (&["LOCALAPPDATA"], "OxyDesigner/oxydesigner.exe"),
+            AppId::Pixel => (&["LOCALAPPDATA"], "OxyPixel/oxypixel.exe"),
             AppId::Convert => (&["LOCALAPPDATA"], "Programs/OxyConvert/oxyconvert.exe"),
             AppId::Inspect => (
                 &["ProgramW6432", "ProgramFiles"],
@@ -383,6 +401,7 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
             AppId::BrushBeta => &["OxyBrush Beta.app", "OxyBrush.app"],
             AppId::Character => &["OxyCharacter.app"],
             AppId::Designer => &["OxyDesigner.app"],
+            AppId::Pixel => &["OxyPixel.app"],
             AppId::Convert => &["OxyConvert.app"],
             AppId::Inspect => &["OxyInspect.app"],
         };
@@ -456,7 +475,8 @@ mod tests {
                 AppId::Brush,
                 AppId::BrushBeta,
                 AppId::Character,
-                AppId::Designer
+                AppId::Designer,
+                AppId::Pixel,
             ]
         );
         assert_eq!(
