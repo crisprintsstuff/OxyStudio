@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.0.5
+
 - Add OxyInspect next to OxyConvert in Tools with local discovery and verified stable release support.
 
 ## 0.0.4
