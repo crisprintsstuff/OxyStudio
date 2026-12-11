@@ -1,4 +1,4 @@
-//! Verified, per-user installs from the three official GitHub repositories.
+//! Verified, per-user installs from official GitHub releases.
 
 #[cfg(not(windows))]
 mod package;
@@ -58,6 +58,7 @@ impl Platform {
     fn asset(self, app: AppId, tag: &str, version: &Version) -> String {
         let version = match app {
             AppId::Character => format!("OxyCharacter-{tag}"),
+            AppId::Designer => format!("OxyDesigner-{tag}"),
             AppId::Convert => format!("OxyConvert-{version}"),
             AppId::Inspect => format!("OxyInspect-{version}"),
             AppId::Brush | AppId::BrushBeta => format!("OxyBrush-{version}"),
@@ -73,14 +74,17 @@ impl Platform {
     fn entry(self, app: AppId) -> &'static str {
         match (self, app) {
             (Self::Linux, AppId::Character) => "oxycharacter",
+            (Self::Linux, AppId::Designer) => "oxydesigner",
             (Self::Linux, AppId::Convert) => "oxyconvert",
             (Self::Linux, AppId::Inspect) => "oxyinspect",
             (Self::Linux, _) => "oxybrush",
             (Self::Windows, AppId::Character) => "oxycharacter.exe",
+            (Self::Windows, AppId::Designer) => "oxydesigner.exe",
             (Self::Windows, AppId::Convert) => "oxyconvert.exe",
             (Self::Windows, AppId::Inspect) => "oxyinspect.exe",
             (Self::Windows, _) => "oxybrush.exe",
             (Self::Mac, AppId::Character) => "OxyCharacter.app",
+            (Self::Mac, AppId::Designer) => "OxyDesigner.app",
             (Self::Mac, AppId::Convert) => "OxyConvert.app",
             (Self::Mac, AppId::Inspect) => "OxyInspect.app",
             (Self::Mac, _) => "OxyBrush.app",
@@ -108,7 +112,7 @@ fn channel_releases(releases: &[Release], app: AppId) -> impl Iterator<Item = (&
         .iter()
         .filter(|release| !release.draft)
         .filter(move |release| match app {
-            AppId::Brush | AppId::Convert | AppId::Inspect => !release.prerelease,
+            AppId::Brush | AppId::Convert | AppId::Inspect | AppId::Designer => !release.prerelease,
             AppId::BrushBeta => release.prerelease,
             AppId::Character => true,
         })
@@ -309,7 +313,14 @@ pub fn install(
         match (app.id, status.code()) {
             (_, Some(0)) => {}
             (AppId::Convert, Some(1)) => return Ok(None),
-            (AppId::Brush | AppId::BrushBeta | AppId::Character | AppId::Inspect, Some(2 | 5)) => {
+            (
+                AppId::Brush
+                | AppId::BrushBeta
+                | AppId::Character
+                | AppId::Designer
+                | AppId::Inspect,
+                Some(2 | 5),
+            ) => {
                 return Ok(None);
             }
             _ => {
@@ -533,6 +544,10 @@ mod tests {
         assert_eq!(latest_tag(&releases, AppId::Brush), Some("v5.0.0".into()));
         assert_eq!(latest_tag(&releases, AppId::Convert), Some("v5.0.0".into()));
         assert_eq!(
+            latest_tag(&releases, AppId::Designer),
+            Some("v5.0.0".into())
+        );
+        assert_eq!(
             latest_tag(&releases, AppId::BrushBeta),
             Some("v6.0.0-beta.9".into())
         );
@@ -553,6 +568,26 @@ mod tests {
             Platform::Mac.asset(AppId::BrushBeta, "v0.0.1-alpha", &version),
             "OxyBrush-0.0.1-alpha-macos-universal.dmg"
         );
+    }
+
+    #[test]
+    fn designer_packages_match_the_published_release() {
+        let version = Version::new(0, 0, 1);
+        for (platform, suffix, entry) in [
+            (
+                Platform::Windows,
+                "windows-x86_64-setup.exe",
+                "oxydesigner.exe",
+            ),
+            (Platform::Mac, "macos-universal.dmg", "OxyDesigner.app"),
+            (Platform::Linux, "linux-x86_64.tar.gz", "oxydesigner"),
+        ] {
+            assert_eq!(
+                platform.asset(AppId::Designer, "v0.0.1", &version),
+                format!("OxyDesigner-v0.0.1-{suffix}")
+            );
+            assert_eq!(platform.entry(AppId::Designer), entry);
+        }
     }
 
     #[test]

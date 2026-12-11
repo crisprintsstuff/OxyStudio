@@ -127,7 +127,7 @@ fn history_paths(app: AppId, character: Option<&Path>) -> Vec<PathBuf> {
             };
             (root, Path::new(folder).join("recent.json"))
         }
-        AppId::Inspect => return Vec::new(),
+        AppId::Inspect | AppId::Designer => return Vec::new(),
         AppId::Convert => (
             dirs::data_local_dir(),
             PathBuf::from("OxyConvert/recent.json"),
@@ -146,7 +146,7 @@ fn history_paths(app: AppId, character: Option<&Path>) -> Vec<PathBuf> {
                 ".local/share",
                 Some(".var/app/io.github.crisprintsstuff.OxyCharacter/data"),
             ),
-            AppId::Convert | AppId::Inspect => (".local/share", None),
+            AppId::Convert | AppId::Inspect | AppId::Designer => (".local/share", None),
         };
         if catalog::is_flatpak() {
             paths.push(home.join(host).join(&relative));
@@ -199,7 +199,7 @@ fn supported(app: AppId, path: &Path) -> bool {
             "oxb", "obj", "stl", "ply", "gltf", "glb", "fbx", "ztl", "zbr", "goz",
         ],
         AppId::Character => &["oxyc", "ccavatar"],
-        AppId::Inspect => &[],
+        AppId::Inspect | AppId::Designer => &[],
         AppId::Convert => &["txt", "zsc", "py", "js", "json", "oxyaddon", "zip"],
     };
     path.is_absolute()
@@ -219,7 +219,7 @@ fn parse(app: AppId, bytes: &[u8]) -> Vec<PathBuf> {
             .filter(|(key, _)| key.trim() == "recent")
             .map(|(_, path)| PathBuf::from(path.trim()))
             .collect(),
-        AppId::Inspect => Vec::new(),
+        AppId::Inspect | AppId::Designer => Vec::new(),
         AppId::Character | AppId::Convert => {
             serde_json::from_slice::<Vec<PathBuf>>(bytes).unwrap_or_default()
         }
@@ -233,7 +233,7 @@ fn parse(app: AppId, bytes: &[u8]) -> Vec<PathBuf> {
 pub fn arguments(app: AppId, file: &Path) -> Vec<&OsStr> {
     let path = file.as_os_str();
     match app {
-        AppId::Brush | AppId::BrushBeta | AppId::Inspect => vec![path],
+        AppId::Brush | AppId::BrushBeta | AppId::Inspect | AppId::Designer => vec![path],
         AppId::Character => vec![OsStr::new("--open"), path],
         AppId::Convert => vec![OsStr::new("open"), path],
     }
