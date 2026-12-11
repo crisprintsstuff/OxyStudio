@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.0.6
+
 - Install, launch, and update OxyDesigner from the Apps tab using its verified official releases.
 
 ## 0.0.5
