@@ -17,6 +17,7 @@ pub enum AppId {
     Inspect,
     Designer,
     Pixel,
+    Layer,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -38,7 +39,7 @@ pub struct AppSpec {
     pub repository: &'static str,
 }
 
-pub const APPS: [AppSpec; 7] = [
+pub const APPS: [AppSpec; 8] = [
     AppSpec {
         id: AppId::Brush,
         tab: LibraryTab::Apps,
@@ -83,6 +84,15 @@ pub const APPS: [AppSpec; 7] = [
         mark: "OP",
         accent: [190, 166, 235],
         repository: "oxypixel",
+    },
+    AppSpec {
+        id: AppId::Layer,
+        tab: LibraryTab::Apps,
+        name: "OxyLayer",
+        description: "Layered image editing, painting, and effects",
+        mark: "OL",
+        accent: [240, 132, 156],
+        repository: "oxylayer",
     },
     AppSpec {
         id: AppId::Convert,
@@ -233,6 +243,7 @@ fn linux_command(id: AppId) -> &'static str {
         AppId::Character => "oxycharacter",
         AppId::Designer => "oxydesigner",
         AppId::Pixel => "oxypixel",
+        AppId::Layer => "oxylayer",
         AppId::Convert => "oxyconvert",
         AppId::Inspect => "oxyinspect",
     }
@@ -246,6 +257,7 @@ pub(crate) fn windows_executable(id: AppId) -> &'static str {
         AppId::Character => "oxycharacter.exe",
         AppId::Designer => "oxydesigner.exe",
         AppId::Pixel => "oxypixel.exe",
+        AppId::Layer => "OxyLayer.exe",
         AppId::Convert => "oxyconvert.exe",
         AppId::Inspect => "oxyinspect.exe",
     }
@@ -266,6 +278,7 @@ fn windows_registrations(id: AppId) -> impl Iterator<Item = (PathBuf, String)> {
         AppId::Character => "{B3AF2E3F-0BC7-438B-994C-8F84C7FAE68E}_is1",
         AppId::Designer => "{10744E97-176A-4829-8CA2-420FAF4CFD17}_is1",
         AppId::Pixel => "OxyPixel",
+        AppId::Layer => "{FF9AE5D0-22BD-4E2A-824A-A675DF434CB8}_is1",
         AppId::Convert => "OxyConvert",
         AppId::Inspect => "{A12A179F-48BC-4F89-87A1-69041CCCDDB2}_is1",
     };
@@ -378,6 +391,7 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
             ),
             AppId::Designer => (&["LOCALAPPDATA"], "OxyDesigner/oxydesigner.exe"),
             AppId::Pixel => (&["LOCALAPPDATA"], "OxyPixel/oxypixel.exe"),
+            AppId::Layer => (&["LOCALAPPDATA"], "Programs/OxyLayer/OxyLayer.exe"),
             AppId::Convert => (&["LOCALAPPDATA"], "Programs/OxyConvert/oxyconvert.exe"),
             AppId::Inspect => (
                 &["ProgramW6432", "ProgramFiles"],
@@ -402,6 +416,7 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
             AppId::Character => &["OxyCharacter.app"],
             AppId::Designer => &["OxyDesigner.app"],
             AppId::Pixel => &["OxyPixel.app"],
+            AppId::Layer => &["OxyLayer.app"],
             AppId::Convert => &["OxyConvert.app"],
             AppId::Inspect => &["OxyInspect.app"],
         };
@@ -477,6 +492,7 @@ mod tests {
                 AppId::Character,
                 AppId::Designer,
                 AppId::Pixel,
+                AppId::Layer,
             ]
         );
         assert_eq!(
@@ -499,6 +515,7 @@ mod tests {
         assert_eq!(linux_command(AppId::BrushBeta), "oxybrush-beta");
         assert_eq!(linux_command(AppId::Character), "oxycharacter");
         assert_eq!(linux_command(AppId::Designer), "oxydesigner");
+        assert_eq!(linux_command(AppId::Layer), "oxylayer");
         assert_eq!(linux_command(AppId::Convert), "oxyconvert");
         assert_eq!(linux_command(AppId::Inspect), "oxyinspect");
     }

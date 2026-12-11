@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add OxyLayer to Apps with verified installation, launch, and updates. On Windows, use OxyLayer 0.1.1 or later for managed setup.
+
 ## 0.0.7
 
 - Add OxyPixel to Apps with verified installation, launch, and updates. Its packages include the OxyPack sprite atlas tool.
