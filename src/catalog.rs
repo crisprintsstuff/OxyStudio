@@ -14,6 +14,7 @@ pub enum AppId {
     BrushBeta,
     Character,
     Convert,
+    Inspect,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -35,7 +36,7 @@ pub struct AppSpec {
     pub repository: &'static str,
 }
 
-pub const APPS: [AppSpec; 4] = [
+pub const APPS: [AppSpec; 5] = [
     AppSpec {
         id: AppId::Brush,
         tab: LibraryTab::Apps,
@@ -71,6 +72,15 @@ pub const APPS: [AppSpec; 4] = [
         mark: "CV",
         accent: [129, 180, 229],
         repository: "OxyConvert",
+    },
+    AppSpec {
+        id: AppId::Inspect,
+        tab: LibraryTab::Tools,
+        name: "OxyInspect",
+        description: "Check models and sprite sheets before handoff",
+        mark: "OI",
+        accent: [239, 151, 115],
+        repository: "OxyInspect",
     },
 ];
 
@@ -180,7 +190,7 @@ fn bundle_executable(path: &Path) -> Option<PathBuf> {
 
 #[cfg(target_os = "macos")]
 fn matches_channel(path: &Path, id: AppId) -> bool {
-    if matches!(id, AppId::Character | AppId::Convert) {
+    if !matches!(id, AppId::Brush | AppId::BrushBeta) {
         return true;
     }
     bundle_info(path)
@@ -202,6 +212,7 @@ fn linux_command(id: AppId) -> &'static str {
         AppId::BrushBeta => "oxybrush-beta",
         AppId::Character => "oxycharacter",
         AppId::Convert => "oxyconvert",
+        AppId::Inspect => "oxyinspect",
     }
 }
 
@@ -212,6 +223,7 @@ pub(crate) fn windows_executable(id: AppId) -> &'static str {
         AppId::BrushBeta => "oxybrush-beta.exe",
         AppId::Character => "oxycharacter.exe",
         AppId::Convert => "oxyconvert.exe",
+        AppId::Inspect => "oxyinspect.exe",
     }
 }
 
@@ -229,6 +241,7 @@ fn windows_registrations(id: AppId) -> impl Iterator<Item = (PathBuf, String)> {
         AppId::BrushBeta => "{D90749BA-5889-4C51-BAB3-B61DBBDDEA90}_is1",
         AppId::Character => "{B3AF2E3F-0BC7-438B-994C-8F84C7FAE68E}_is1",
         AppId::Convert => "OxyConvert",
+        AppId::Inspect => "{A12A179F-48BC-4F89-87A1-69041CCCDDB2}_is1",
     };
     let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{uninstall_key}");
     [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
@@ -315,6 +328,14 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
         if let Some(path) = windows_installation(id, None) {
             return Some(path);
         }
+        if id == AppId::Inspect
+            && let Some(local) = env::var_os("LOCALAPPDATA")
+        {
+            let path = PathBuf::from(local).join("Programs/OxyInspect/oxyinspect.exe");
+            if usable_path(&path) {
+                return Some(path);
+            }
+        }
         let (folders, executable): (&[&str], &str) = match id {
             AppId::Brush => (&["ProgramW6432", "ProgramFiles"], "OxyBrush/oxybrush.exe"),
             AppId::BrushBeta => (
@@ -326,6 +347,10 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
                 "OxyCharacter/oxycharacter.exe",
             ),
             AppId::Convert => (&["LOCALAPPDATA"], "Programs/OxyConvert/oxyconvert.exe"),
+            AppId::Inspect => (
+                &["ProgramW6432", "ProgramFiles"],
+                "OxyInspect/oxyinspect.exe",
+            ),
         };
         folders
             .iter()
@@ -344,6 +369,7 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
             AppId::BrushBeta => &["OxyBrush Beta.app", "OxyBrush.app"],
             AppId::Character => &["OxyCharacter.app"],
             AppId::Convert => &["OxyConvert.app"],
+            AppId::Inspect => &["OxyInspect.app"],
         };
         applications
             .into_iter()
@@ -402,7 +428,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn library_tabs_separate_creative_apps_from_the_converter() {
+    fn library_tabs_list_inspect_next_to_convert() {
         let products = |tab| {
             APPS.iter()
                 .filter(|app| app.tab == tab)
@@ -413,7 +439,10 @@ mod tests {
             products(LibraryTab::Apps),
             [AppId::Brush, AppId::BrushBeta, AppId::Character]
         );
-        assert_eq!(products(LibraryTab::Tools), [AppId::Convert]);
+        assert_eq!(
+            products(LibraryTab::Tools),
+            [AppId::Convert, AppId::Inspect]
+        );
     }
 
     #[test]
@@ -430,5 +459,6 @@ mod tests {
         assert_eq!(linux_command(AppId::BrushBeta), "oxybrush-beta");
         assert_eq!(linux_command(AppId::Character), "oxycharacter");
         assert_eq!(linux_command(AppId::Convert), "oxyconvert");
+        assert_eq!(linux_command(AppId::Inspect), "oxyinspect");
     }
 }
