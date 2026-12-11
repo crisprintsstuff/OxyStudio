@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.0.8
+
 - Add OxyLayer to Apps with verified installation, launch, and updates. On Windows, use OxyLayer 0.1.1 or later for managed setup.
 
 ## 0.0.7
