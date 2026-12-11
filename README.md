@@ -6,13 +6,13 @@ OxyStudio puts the Oxy suite in one desktop library. **Apps** contains OxyBrush,
 
 ## Install OxyStudio
 
-Get the [latest OxyStudio release](https://github.com/crisprintsstuff/OxyStudio/releases/latest). See what changed in [OxyStudio 0.0.5](docs/releases/v0.0.5.md).
+Get the [latest OxyStudio release](https://github.com/crisprintsstuff/OxyStudio/releases/latest). See what changed in [OxyStudio 0.0.6](docs/releases/v0.0.6.md).
 
 | Platform | Packages |
 | --- | --- |
 | Windows 10/11 x64 | Run the setup executable or extract the portable ZIP. |
 | macOS 11 or later | Open the universal DMG and drag OxyStudio into Applications. The app is ad-hoc signed. |
-| Linux x86_64 | Extract the portable tarball or install the Flatpak with `flatpak install --user ./OxyStudio-0.0.5-linux-x86_64.flatpak`. |
+| Linux x86_64 | Extract the portable tarball or install the Flatpak with `flatpak install --user ./OxyStudio-0.0.6-linux-x86_64.flatpak`. |
 
 The release includes `SHA256SUMS.txt` for all five downloads.
 
