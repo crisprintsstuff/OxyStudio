@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Install, launch, and update OxyShape from Apps, including verified alpha releases.
+- Group apps and tools by installation status, with a separate section for broken locations. Show more products at once with compact rows and distinct icons.
+- Mark tabs with available updates and keep download progress visible across tabs.
+
 ## 0.0.8
 
 - Add OxyLayer to Apps with verified installation, launch, and updates. On Windows, use OxyLayer 0.1.1 or later for managed setup.

@@ -1,8 +1,8 @@
 # OxyStudio
 
-OxyStudio puts the Oxy suite in one desktop library. **Apps** contains OxyBrush, OxyBrush Beta, OxyCharacter, OxyDesigner, OxyPixel, and OxyLayer. **Tools** contains OxyConvert for packaging OxyBrush add-ons and OxyInspect for checking exported models and sprite sheets. See what’s installed, launch each product, and check for updates across both tabs. OxyBrush and OxyBrush Beta keep separate install locations so you can test them side by side.
+OxyStudio puts the Oxy suite in one desktop library. **Apps** contains OxyBrush, OxyBrush Beta, [OxyShape](https://github.com/crisprintsstuff/OxyShape) for SDF modeling and mesh baking, OxyCharacter, OxyDesigner, OxyPixel, and OxyLayer. **Tools** contains OxyConvert for packaging OxyBrush add-ons and OxyInspect for checking exported models and sprite sheets. See what’s installed, launch each product, and check for updates across both tabs. OxyBrush and OxyBrush Beta keep separate install locations so you can test them side by side.
 
-![OxyStudio’s Apps tab showing OxyBrush, OxyBrush Beta, and OxyCharacter](docs/images/launcher.png)
+![OxyStudio’s Apps tab with OxyShape installed and six other apps available](docs/images/launcher.png)
 
 ## Install OxyStudio
 
@@ -18,7 +18,9 @@ The release includes `SHA256SUMS.txt` for all five downloads.
 
 ## Install and launch products
 
-Click **Install** beside a product in **Apps** or **Tools**. OxyStudio selects the newest available package for your platform from the product’s official GitHub repository and verifies its SHA-256 digest. OxyBrush, OxyDesigner, OxyPixel, OxyLayer, OxyConvert, and OxyInspect follow stable releases, OxyBrush Beta follows prereleases, and OxyCharacter includes alpha releases. A new tag becomes installable once its verified package is available. On Windows, OxyLayer setup packages are available starting with OxyLayer 0.1.1. Use **Locate…** for an extracted portable copy.
+The **Apps** and **Tools** tabs put installed products first. **Needs attention** lists saved locations that no longer work. **Available** lists products you can install or locate.
+
+Click **Install** beside a product in **Apps** or **Tools**. OxyStudio selects the newest available package for your platform from the product’s official GitHub repository and verifies its SHA-256 digest. OxyBrush, OxyDesigner, OxyPixel, OxyLayer, OxyConvert, and OxyInspect follow stable releases, OxyBrush Beta follows prereleases, and both OxyShape and OxyCharacter include prereleases. A new tag becomes installable once its verified package is available. On Windows, OxyLayer setup packages are available starting with OxyLayer 0.1.1. Use **Locate…** for an extracted portable copy.
 
 - **Windows** opens the app’s official setup executable. Choose the install directory and any shortcut options in the wizard. OxyStudio detects the new location from the Windows installation record.
 - **macOS** installs the app from its universal DMG.
@@ -26,7 +28,7 @@ Click **Install** beside a product in **Apps** or **Tools**. OxyStudio selects t
 
 OxyPixel includes the OxyPack sprite atlas tool under **File → Pack sprites…**.
 
-Use **Check updates** to check the entire library. When an installed version is known, **Update** appears beside a product with a newer available package. **Open** launches the installed copy. **Manage → Versions…** shows the verified releases for each product, including for copies with an unknown version. An install or update shows its progress on the product’s row.
+Use **Check updates** to check the entire library. An orange dot marks each tab with an available update. **Update** appears beside a product when Studio knows the installed version and finds a newer verified package. **Open** launches the installed copy. **Manage → Versions…** shows the verified releases for each product, including for copies with an unknown version. Download progress stays visible in the bottom bar even when you switch tabs.
 
 Managed apps live under `OxyStudio/Apps` in your local user data directory. After a successful upgrade OxyStudio removes older managed versions for that app. It preserves newer copies when you choose an earlier Linux release. Windows setup manages its own install directory. OxyCharacter uses its normal user data directory across managed updates.
 
@@ -45,8 +47,8 @@ Open **Launcher updates…** to check for a new OxyStudio release. Automatic che
 Click **Open** beside a detected product, or **Locate…** and choose an executable. On macOS you can enter the full path to an installed `.app` bundle in the location field. **Manage** also offers release notes and lets you copy a saved location. Use **Rescan locations** after installing a product outside OxyStudio. To clear a saved path, choose **Manage → Change location… → Use automatic location**. If the saved executable moved, use **Fix location** to point OxyStudio to the new path.
 
 - **Windows** checks official installation records, including custom locations. It also checks the default install folders.
-- **macOS** checks the system and user Applications folders. Keep both Brush channels installed by giving their bundles different names. The scanner checks the bundle's version information to tell the channels apart.
-- **Linux** checks for `oxybrush-stable`, `oxybrush-beta`, `oxycharacter`, `oxydesigner`, `oxypixel`, `oxylayer`, `oxyconvert`, and `oxyinspect` on `PATH`. Use **Locate…** for portable builds. For an existing app installed through Flatpak, you can point the launcher at an executable wrapper. The OxyStudio Flatpak runs installed apps on the host and needs permission to start host processes. Enter the executable’s absolute host path to use an existing installation.
+- **macOS** checks the system and user Applications folders. A manually installed OxyShape alpha may show **Version unknown** because the bundle omits its prerelease suffix. Studio keeps the full version for managed installs. Keep both Brush channels installed by giving their bundles different names. The scanner checks the bundle's version information to tell the channels apart.
+- **Linux** checks for `oxybrush-stable`, `oxybrush-beta`, `oxyshape`, `oxycharacter`, `oxydesigner`, `oxypixel`, `oxylayer`, `oxyconvert`, and `oxyinspect` on `PATH`. Use **Locate…** for portable builds. For an existing app installed through Flatpak, you can point the launcher at an executable wrapper. The OxyStudio Flatpak runs installed apps on the host and needs permission to start host processes. Enter the executable’s absolute host path to use an existing installation.
 
 ## Develop
 

@@ -376,7 +376,7 @@ fn main() -> eframe::Result {
         "OxyStudio",
         eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
-                .with_inner_size([860.0, 422.0])
+                .with_inner_size([920.0, 664.0])
                 .with_min_inner_size([520.0, 400.0])
                 .with_app_id("io.github.crisprintsstuff.OxyStudio"),
             ..Default::default()
