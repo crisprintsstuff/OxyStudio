@@ -12,6 +12,7 @@ use std::{
 pub enum AppId {
     Brush,
     BrushBeta,
+    Shape,
     Character,
     Convert,
     Inspect,
@@ -20,7 +21,7 @@ pub enum AppId {
     Layer,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum LibraryTab {
     #[default]
     Apps,
@@ -34,18 +35,16 @@ pub struct AppSpec {
     pub tab: LibraryTab,
     pub name: &'static str,
     pub description: &'static str,
-    pub mark: &'static str,
     pub accent: [u8; 3],
     pub repository: &'static str,
 }
 
-pub const APPS: [AppSpec; 8] = [
+pub const APPS: [AppSpec; 9] = [
     AppSpec {
         id: AppId::Brush,
         tab: LibraryTab::Apps,
         name: "OxyBrush",
         description: "Sculpting and painting",
-        mark: "OB",
         accent: [241, 154, 119],
         repository: "OxyBrush",
     },
@@ -54,16 +53,22 @@ pub const APPS: [AppSpec; 8] = [
         tab: LibraryTab::Apps,
         name: "OxyBrush Beta",
         description: "Preview sculpting and painting tools",
-        mark: "β",
         accent: [173, 159, 247],
         repository: "OxyBrush-Beta",
+    },
+    AppSpec {
+        id: AppId::Shape,
+        tab: LibraryTab::Apps,
+        name: "OxyShape",
+        description: "SDF modeling, Boolean operations, and mesh baking",
+        accent: [108, 196, 243],
+        repository: "OxyShape",
     },
     AppSpec {
         id: AppId::Character,
         tab: LibraryTab::Apps,
         name: "OxyCharacter",
         description: "Character creation, posing, and clothing",
-        mark: "OC",
         accent: [128, 205, 183],
         repository: "OxyCharacter",
     },
@@ -72,7 +77,6 @@ pub const APPS: [AppSpec; 8] = [
         tab: LibraryTab::Apps,
         name: "OxyDesigner",
         description: "Garment patterns, sewing, and cloth simulation",
-        mark: "OD",
         accent: [230, 171, 125],
         repository: "OxyDesigner",
     },
@@ -81,7 +85,6 @@ pub const APPS: [AppSpec; 8] = [
         tab: LibraryTab::Apps,
         name: "OxyPixel",
         description: "Pixel art, animation, and sprite packing",
-        mark: "OP",
         accent: [190, 166, 235],
         repository: "oxypixel",
     },
@@ -90,7 +93,6 @@ pub const APPS: [AppSpec; 8] = [
         tab: LibraryTab::Apps,
         name: "OxyLayer",
         description: "Layered image editing, painting, and effects",
-        mark: "OL",
         accent: [240, 132, 156],
         repository: "oxylayer",
     },
@@ -99,7 +101,6 @@ pub const APPS: [AppSpec; 8] = [
         tab: LibraryTab::Tools,
         name: "OxyConvert",
         description: "Convert scripts and plugins into OxyBrush add-ons",
-        mark: "CV",
         accent: [129, 180, 229],
         repository: "OxyConvert",
     },
@@ -108,7 +109,6 @@ pub const APPS: [AppSpec; 8] = [
         tab: LibraryTab::Tools,
         name: "OxyInspect",
         description: "Check models and sprite sheets before handoff",
-        mark: "OI",
         accent: [239, 151, 115],
         repository: "OxyInspect",
     },
@@ -243,6 +243,7 @@ fn linux_command(id: AppId) -> &'static str {
         AppId::Character => "oxycharacter",
         AppId::Designer => "oxydesigner",
         AppId::Pixel => "oxypixel",
+        AppId::Shape => "oxyshape",
         AppId::Layer => "oxylayer",
         AppId::Convert => "oxyconvert",
         AppId::Inspect => "oxyinspect",
@@ -257,6 +258,7 @@ pub(crate) fn windows_executable(id: AppId) -> &'static str {
         AppId::Character => "oxycharacter.exe",
         AppId::Designer => "oxydesigner.exe",
         AppId::Pixel => "oxypixel.exe",
+        AppId::Shape => "OxyShape.exe",
         AppId::Layer => "OxyLayer.exe",
         AppId::Convert => "oxyconvert.exe",
         AppId::Inspect => "oxyinspect.exe",
@@ -278,6 +280,7 @@ fn windows_registrations(id: AppId) -> impl Iterator<Item = (PathBuf, String)> {
         AppId::Character => "{B3AF2E3F-0BC7-438B-994C-8F84C7FAE68E}_is1",
         AppId::Designer => "{10744E97-176A-4829-8CA2-420FAF4CFD17}_is1",
         AppId::Pixel => "OxyPixel",
+        AppId::Shape => "{92471753-B892-4BDE-BF65-F636AA5BF0CF}_is1",
         AppId::Layer => "{FF9AE5D0-22BD-4E2A-824A-A675DF434CB8}_is1",
         AppId::Convert => "OxyConvert",
         AppId::Inspect => "{A12A179F-48BC-4F89-87A1-69041CCCDDB2}_is1",
@@ -335,10 +338,12 @@ pub(crate) fn native_version(id: AppId, path: &Path) -> Option<semver::Version> 
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = id;
         let info = bundle_info(path)?;
         ["CFBundleGetInfoString", "CFBundleShortVersionString"]
             .into_iter()
+            // OxyShape strips the alpha suffix from its numeric bundle version.
+            // Only the full version can distinguish a prerelease from stable.
+            .filter(|key| id != AppId::Shape || *key == "CFBundleGetInfoString")
             .filter_map(|key| info.get(key)?.as_string())
             .find_map(|version| semver::Version::parse(version).ok())
     }
@@ -391,6 +396,7 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
             ),
             AppId::Designer => (&["LOCALAPPDATA"], "OxyDesigner/oxydesigner.exe"),
             AppId::Pixel => (&["LOCALAPPDATA"], "OxyPixel/oxypixel.exe"),
+            AppId::Shape => (&["LOCALAPPDATA"], "Programs/OxyShape/OxyShape.exe"),
             AppId::Layer => (&["LOCALAPPDATA"], "Programs/OxyLayer/OxyLayer.exe"),
             AppId::Convert => (&["LOCALAPPDATA"], "Programs/OxyConvert/oxyconvert.exe"),
             AppId::Inspect => (
@@ -416,6 +422,7 @@ pub fn discover(id: AppId) -> Option<PathBuf> {
             AppId::Character => &["OxyCharacter.app"],
             AppId::Designer => &["OxyDesigner.app"],
             AppId::Pixel => &["OxyPixel.app"],
+            AppId::Shape => &["OxyShape.app"],
             AppId::Layer => &["OxyLayer.app"],
             AppId::Convert => &["OxyConvert.app"],
             AppId::Inspect => &["OxyInspect.app"],
@@ -489,6 +496,7 @@ mod tests {
             [
                 AppId::Brush,
                 AppId::BrushBeta,
+                AppId::Shape,
                 AppId::Character,
                 AppId::Designer,
                 AppId::Pixel,
@@ -513,6 +521,7 @@ mod tests {
     fn linux_names_keep_stable_and_beta_separate() {
         assert_eq!(linux_command(AppId::Brush), "oxybrush-stable");
         assert_eq!(linux_command(AppId::BrushBeta), "oxybrush-beta");
+        assert_eq!(linux_command(AppId::Shape), "oxyshape");
         assert_eq!(linux_command(AppId::Character), "oxycharacter");
         assert_eq!(linux_command(AppId::Designer), "oxydesigner");
         assert_eq!(linux_command(AppId::Layer), "oxylayer");

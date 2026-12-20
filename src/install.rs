@@ -61,6 +61,7 @@ impl Platform {
             AppId::Designer => format!("OxyDesigner-{tag}"),
             AppId::Convert => format!("OxyConvert-{version}"),
             AppId::Inspect => format!("OxyInspect-{version}"),
+            AppId::Shape => format!("OxyShape-{version}"),
             AppId::Layer => format!("OxyLayer-{version}"),
             AppId::Pixel => {
                 return match self {
@@ -84,6 +85,7 @@ impl Platform {
             (Self::Linux, AppId::Character) => "oxycharacter",
             (Self::Linux, AppId::Designer) => "oxydesigner",
             (Self::Linux, AppId::Pixel) => "oxypixel",
+            (Self::Linux, AppId::Shape) => "oxyshape",
             (Self::Linux, AppId::Layer) => "oxylayer",
             (Self::Linux, AppId::Convert) => "oxyconvert",
             (Self::Linux, AppId::Inspect) => "oxyinspect",
@@ -91,6 +93,7 @@ impl Platform {
             (Self::Windows, AppId::Character) => "oxycharacter.exe",
             (Self::Windows, AppId::Designer) => "oxydesigner.exe",
             (Self::Windows, AppId::Pixel) => "oxypixel.exe",
+            (Self::Windows, AppId::Shape) => "OxyShape.exe",
             (Self::Windows, AppId::Layer) => "OxyLayer.exe",
             (Self::Windows, AppId::Convert) => "oxyconvert.exe",
             (Self::Windows, AppId::Inspect) => "oxyinspect.exe",
@@ -98,6 +101,7 @@ impl Platform {
             (Self::Mac, AppId::Character) => "OxyCharacter.app",
             (Self::Mac, AppId::Designer) => "OxyDesigner.app",
             (Self::Mac, AppId::Pixel) => "OxyPixel.app",
+            (Self::Mac, AppId::Shape) => "OxyShape.app",
             (Self::Mac, AppId::Layer) => "OxyLayer.app",
             (Self::Mac, AppId::Convert) => "OxyConvert.app",
             (Self::Mac, AppId::Inspect) => "OxyInspect.app",
@@ -133,7 +137,7 @@ fn channel_releases(releases: &[Release], app: AppId) -> impl Iterator<Item = (&
             | AppId::Pixel
             | AppId::Layer => !release.prerelease,
             AppId::BrushBeta => release.prerelease,
-            AppId::Character => true,
+            AppId::Character | AppId::Shape => true,
         })
         .filter_map(|release| {
             let version = Version::parse(release.tag_name.strip_prefix('v')?).ok()?;
@@ -338,7 +342,8 @@ pub fn install(
                 | AppId::Character
                 | AppId::Designer
                 | AppId::Inspect
-                | AppId::Layer,
+                | AppId::Layer
+                | AppId::Shape,
                 Some(2 | 5),
             ) => {
                 return Ok(None);
@@ -587,6 +592,55 @@ mod tests {
         assert_eq!(
             Platform::Mac.asset(AppId::BrushBeta, "v0.0.1-alpha", &version),
             "OxyBrush-0.0.1-alpha-macos-universal.dmg"
+        );
+    }
+
+    #[test]
+    fn shape_selects_verified_alpha_packages_and_upgrades_to_stable() {
+        let alpha = Version::parse("0.1.0-alpha.1").unwrap();
+        let packages = [
+            (Platform::Linux, "linux-x86_64.tar.gz", "oxyshape"),
+            (
+                Platform::Windows,
+                "windows-x86_64-setup.exe",
+                "OxyShape.exe",
+            ),
+            (Platform::Mac, "macos-universal.dmg", "OxyShape.app"),
+        ];
+        let release = |version: &Version| Release {
+            tag_name: format!("v{version}"),
+            draft: false,
+            prerelease: !version.pre.is_empty(),
+            assets: packages
+                .iter()
+                .map(|(_, suffix, _)| Asset {
+                    name: format!("OxyShape-{version}-{suffix}"),
+                    size: 1024,
+                    digest: Some(format!("sha256:{}", "a".repeat(64))),
+                })
+                .collect(),
+        };
+        let stable = Version::new(0, 1, 0);
+        let mut releases = [release(&alpha), release(&stable)];
+        releases[1].draft = true;
+        for (platform, _, entry) in packages {
+            assert_eq!(platform.entry(AppId::Shape), entry);
+            assert_eq!(
+                select_release(&releases, platform, AppId::Shape, None)
+                    .unwrap()
+                    .1,
+                alpha
+            );
+        }
+        releases[1].draft = false;
+        releases[1].assets[0].digest = None;
+        assert_eq!(
+            release_choices(&releases, Platform::Linux, AppId::Shape),
+            std::slice::from_ref(&alpha)
+        );
+        assert_eq!(
+            release_choices(&releases, Platform::Windows, AppId::Shape),
+            [stable, alpha]
         );
     }
 
