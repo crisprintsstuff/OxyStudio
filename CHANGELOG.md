@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.0.9
+
 - Install, launch, and update OxyShape from Apps, including verified alpha releases.
 - Group apps and tools by installation status, with a separate section for broken locations. Show more products at once with compact rows and distinct icons.
 - Mark tabs with available updates and keep download progress visible across tabs.
